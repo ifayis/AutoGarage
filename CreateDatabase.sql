@@ -1,0 +1,5 @@
+IF DB_ID(N'AutoGarageDb') IS NULL
+BEGIN
+    CREATE DATABASE AutoGarageDb;
+END;
+GO

@@ -1,0 +1,36 @@
+﻿using AutoGarage.Application.Features.Auth;
+using AutoGarage.Application.Interfaces.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AutoGarage.Api.Controllers;
+
+[ApiController]
+[Route("api/auth")]
+public sealed class AuthController : ControllerBase
+{
+    private readonly IAuthService _authService;
+
+    public AuthController(IAuthService authService)
+    {
+        _authService = authService;
+    }
+
+    [AllowAnonymous]
+    [HttpPost("login")]
+    public async Task<IActionResult> Login(
+        [FromBody] LoginRequest request)
+    {
+        var result = await _authService.LoginAsync(request);
+
+        if (result is null)
+        {
+            return Unauthorized(new
+            {
+                Message = "Invalid username or password."
+            });
+        }
+
+        return Ok(result);
+    }
+}

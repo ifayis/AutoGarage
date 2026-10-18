@@ -2,7 +2,7 @@
 
 public class SystemSetting
 {
-    public long SystemSettingId { get; set; }
+    public Guid SystemSettingId { get; set; }
 
     public string SettingKey { get; set; } = string.Empty;
 

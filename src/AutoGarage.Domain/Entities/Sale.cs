@@ -1,12 +1,14 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class Sale
 {
-    public long SaleId { get; set; }
+    public Guid SaleId { get; set; }
 
     public string InvoiceNumber { get; set; } = string.Empty;
 
-    public long? CustomerId { get; set; }
+    public Guid? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
 
     public DateTime SaleDate { get; set; }
 
@@ -37,4 +39,10 @@ public class Sale
     public bool IsDeleted { get; set; }
 
     public DateTime? DeletedAt { get; set; }
+
+    public ICollection<SaleItem> SaleItems { get; set; }
+        = new List<SaleItem>();
+
+    public ICollection<SalePayment> Payments { get; set; }
+        = new List<SalePayment>();
 }

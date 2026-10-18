@@ -3,11 +3,9 @@ namespace AutoGarage.Domain.Entities;
 
 public class Category
 {
-    public long CategoryId { get; set; }
+    public Guid CategoryId { get; set; } = Guid.NewGuid();
 
     public string CategoryName { get; set; } = string.Empty;
-
-    public string? Description { get; set; }
 
     public bool IsActive { get; set; } = true;
 
@@ -24,4 +22,7 @@ public class Category
     public DateTime? DeletedAt { get; set; }
 
     public long? DeletedBy { get; set; }
+
+    public ICollection<Product> Products { get; set; } =
+        new List<Product>();
 }

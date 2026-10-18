@@ -1,10 +1,13 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class ProductBarcode
 {
-    public long ProductBarcodeId { get; set; }
+    public Guid ProductBarcodeId { get; set; }
 
-    public long ProductId { get; set; }
+    public Guid ProductId { get; set; }
+
+    public Product? Product { get; set; }
 
     public string Barcode { get; set; } = string.Empty;
 

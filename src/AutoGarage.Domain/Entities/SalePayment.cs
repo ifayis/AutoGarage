@@ -1,10 +1,12 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class SalePayment
 {
-    public long SalePaymentId { get; set; }
+    public Guid SalePaymentId { get; set; }
 
-    public long SaleId { get; set; }
+    public Guid SaleId { get; set; }
+    public Sale? Sale { get; set; }
 
     public string PaymentMethod { get; set; } = "Cash";
 

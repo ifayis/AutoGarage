@@ -1,282 +1,92 @@
 ﻿
-using AutoGarage.Application.Interfaces.Data;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Domain.Entities;
-using Dapper;
+using AutoGarage.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace AutoGarage.Infrastructure.Repositories;
 
 public sealed class CategoryRepository : ICategoryRepository
 {
-    private readonly IDbConnectionFactory _connectionFactory;
+    private readonly AutoGarageDbContext _db;
 
-    public CategoryRepository(IDbConnectionFactory connectionFactory)
+    public CategoryRepository(AutoGarageDbContext db)
     {
-        _connectionFactory = connectionFactory;
+        _db = db;
     }
 
-    public async Task<IReadOnlyList<Category>> GetAllAsync(
-        string? search,
-        int page,
-        int pageSize,
-        bool includeDeleted = false,
-        CancellationToken cancellationToken = default)
+    public async Task<(IReadOnlyList<Category> Items, int TotalCount)>
+        GetAllAsync(
+            string? search,
+            int page,
+            int pageSize,
+            bool includeDeleted = false,
+            CancellationToken cancellationToken = default)
     {
-        const string sql = """
-            SELECT
-                CategoryId,
-                CategoryName,
-                Description,
-                IsActive,
-                CreatedAt,
-                CreatedBy,
-                UpdatedAt,
-                UpdatedBy,
-                IsDeleted,
-                DeletedAt,
-                DeletedBy
-            FROM dbo.Categories
-            WHERE IsDeleted = @IsDeleted
-              AND (
-                    @Search IS NULL
-                    OR CategoryName LIKE @SearchPattern
-                    OR Description LIKE @SearchPattern
-                  )
-            ORDER BY CategoryName ASC, CategoryId ASC
-            OFFSET @Offset ROWS
-            FETCH NEXT @PageSize ROWS ONLY;
-            """;
+        var query = _db.Categories.AsNoTracking();
 
-        var parameters = new
+        query = includeDeleted
+            ? query.Where(x => x.IsDeleted)
+            : query.Where(x => !x.IsDeleted);
+
+        if (!string.IsNullOrWhiteSpace(search))
         {
-            IsDeleted = includeDeleted,
-            Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
-            SearchPattern = $"%{search?.Trim()}%",
-            Offset = (page - 1) * pageSize,
-            PageSize = pageSize
-        };
+            var term = search.Trim();
+            query = query.Where(x => x.CategoryName.Contains(term));
+        }
 
-        using var connection = _connectionFactory.CreateConnection();
+        var total = await query.CountAsync(cancellationToken);
 
-        var command = new CommandDefinition(
-            sql, parameters, cancellationToken: cancellationToken);
+        var items = await query
+            .OrderBy(x => x.CategoryName)
+            .ThenBy(x => x.CategoryId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
 
-        var results = await connection.QueryAsync<Category>(command);
-
-        return results.AsList();
+        return (items, total);
     }
 
-    public async Task<int> CountAsync(
-        string? search,
-        bool includeDeleted = false,
-        CancellationToken cancellationToken = default)
+    public Task<Category?> GetByIdAsync(
+        Guid id, CancellationToken cancellationToken = default)
     {
-        const string sql = """
-            SELECT COUNT(1)
-            FROM dbo.Categories
-            WHERE IsDeleted = @IsDeleted
-              AND (
-                    @Search IS NULL
-                    OR CategoryName LIKE @SearchPattern
-                    OR Description LIKE @SearchPattern
-                  );
-            """;
-
-        var parameters = new
-        {
-            IsDeleted = includeDeleted,
-            Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
-            SearchPattern = $"%{search?.Trim()}%"
-        };
-
-        using var connection = _connectionFactory.CreateConnection();
-
-        var command = new CommandDefinition(
-            sql, parameters, cancellationToken: cancellationToken);
-
-        return await connection.ExecuteScalarAsync<int>(command);
+        return _db.Categories
+            .FirstOrDefaultAsync(
+                x => x.CategoryId == id,
+                cancellationToken);
     }
 
-    public async Task<Category?> GetByIdAsync(
-        long categoryId,
+    public Task<bool> ExistsByNameAsync(
+        string name,
+        Guid? excludeId = null,
         CancellationToken cancellationToken = default)
     {
-        const string sql = """
-            SELECT
-                CategoryId,
-                CategoryName,
-                Description,
-                IsActive,
-                CreatedAt,
-                CreatedBy,
-                UpdatedAt,
-                UpdatedBy,
-                IsDeleted,
-                DeletedAt,
-                DeletedBy
-            FROM dbo.Categories
-            WHERE CategoryId = @CategoryId
-              AND IsDeleted = 0;
-            """;
+        var normalized = name.Trim().ToUpper();
 
-        using var connection = _connectionFactory.CreateConnection();
-
-        var command = new CommandDefinition(
-            sql, new { CategoryId = categoryId },
-            cancellationToken: cancellationToken);
-
-        return await connection.QuerySingleOrDefaultAsync<Category>(command);
+        return _db.Categories.AnyAsync(
+            x => !x.IsDeleted
+                 && x.CategoryName.ToUpper() == normalized
+                 && (!excludeId.HasValue || x.CategoryId != excludeId.Value),
+            cancellationToken);
     }
 
-    public async Task<bool> ExistsByNameAsync(
-        string categoryName,
-        long? excludeCategoryId = null,
-        CancellationToken cancellationToken = default)
+    public Task<bool> HasProductsAsync(
+        Guid id, CancellationToken cancellationToken = default)
     {
-        const string sql = """
-            SELECT CASE WHEN EXISTS
-            (
-                SELECT 1
-                FROM dbo.Categories
-                WHERE CategoryName = @CategoryName
-                  AND (@ExcludeCategoryId IS NULL
-                       OR CategoryId <> @ExcludeCategoryId)
-            )
-            THEN 1 ELSE 0 END;
-            """;
-
-        using var connection = _connectionFactory.CreateConnection();
-
-        var command = new CommandDefinition(
-            sql,
-            new
-            {
-                CategoryName = categoryName.Trim(),
-                ExcludeCategoryId = excludeCategoryId
-            },
-            cancellationToken: cancellationToken);
-
-        return await connection.ExecuteScalarAsync<bool>(command);
+        return _db.Products.AnyAsync(
+            x => x.CategoryId == id && !x.IsDeleted,
+            cancellationToken);
     }
 
-    public async Task<long> CreateAsync(
-        Category category,
-        CancellationToken cancellationToken = default)
+    public Task AddAsync(
+        Category category, CancellationToken cancellationToken = default)
     {
-        const string sql = """
-            INSERT INTO dbo.Categories
-                (CategoryName, Description, IsActive, CreatedBy)
-            OUTPUT INSERTED.CategoryId
-            VALUES
-                (@CategoryName, @Description, @IsActive, @CreatedBy);
-            """;
-
-        using var connection = _connectionFactory.CreateConnection();
-
-        var command = new CommandDefinition(
-            sql, category, cancellationToken: cancellationToken);
-
-        return await connection.ExecuteScalarAsync<long>(command);
+        return _db.Categories.AddAsync(category, cancellationToken).AsTask();
     }
 
-    public async Task<bool> UpdateAsync(
-        Category category,
+    public Task SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {
-        const string sql = """
-            UPDATE dbo.Categories
-            SET CategoryName = @CategoryName,
-                Description = @Description,
-                IsActive = @IsActive,
-                UpdatedAt = SYSUTCDATETIME(),
-                UpdatedBy = @UpdatedBy
-            WHERE CategoryId = @CategoryId
-              AND IsDeleted = 0;
-
-            SELECT @@ROWCOUNT;
-            """;
-
-        using var connection = _connectionFactory.CreateConnection();
-
-        var command = new CommandDefinition(
-            sql, category, cancellationToken: cancellationToken);
-
-        return await connection.ExecuteScalarAsync<int>(command) > 0;
-    }
-
-    public async Task<bool> SoftDeleteAsync(
-        long categoryId,
-        long? deletedBy = null,
-        CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            UPDATE dbo.Categories
-            SET IsDeleted = 1,
-                IsActive = 0,
-                DeletedAt = SYSUTCDATETIME(),
-                DeletedBy = @DeletedBy
-            WHERE CategoryId = @CategoryId
-              AND IsDeleted = 0;
-
-            SELECT @@ROWCOUNT;
-            """;
-
-        using var connection = _connectionFactory.CreateConnection();
-
-        var command = new CommandDefinition(
-            sql,
-            new { CategoryId = categoryId, DeletedBy = deletedBy },
-            cancellationToken: cancellationToken);
-
-        return await connection.ExecuteScalarAsync<int>(command) > 0;
-    }
-
-    public async Task<bool> RestoreAsync(
-        long categoryId,
-        CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            UPDATE dbo.Categories
-            SET IsDeleted = 0,
-                IsActive = 1,
-                DeletedAt = NULL,
-                DeletedBy = NULL,
-                UpdatedAt = SYSUTCDATETIME()
-            WHERE CategoryId = @CategoryId
-              AND IsDeleted = 1;
-
-            SELECT @@ROWCOUNT;
-            """;
-
-        using var connection = _connectionFactory.CreateConnection();
-
-        var command = new CommandDefinition(
-            sql, new { CategoryId = categoryId },
-            cancellationToken: cancellationToken);
-
-        return await connection.ExecuteScalarAsync<int>(command) > 0;
-    }
-
-    public async Task<bool> HasProductsAsync(
-        long categoryId,
-        CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT CASE WHEN EXISTS
-            (
-                SELECT 1
-                FROM dbo.Products
-                WHERE CategoryId = @CategoryId
-            )
-            THEN 1 ELSE 0 END;
-            """;
-
-        using var connection = _connectionFactory.CreateConnection();
-
-        var command = new CommandDefinition(
-            sql, new { CategoryId = categoryId },
-            cancellationToken: cancellationToken);
-
-        return await connection.ExecuteScalarAsync<bool>(command);
+        return _db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -6,34 +6,26 @@ namespace AutoGarage.Application.Interfaces.Services;
 public interface IProductService
 {
     Task<ProductPagedResponse> GetAllAsync(
-        string? search,
-        long? categoryId,
-        int page,
-        int pageSize,
+        string? search, Guid? categoryId, int page, int pageSize,
         bool includeDeleted = false,
         CancellationToken cancellationToken = default);
 
     Task<ProductResponse?> GetByIdAsync(
-        long productId,
+        Guid id, CancellationToken cancellationToken = default);
+
+    Task<ProductResponse> CreateAsync(
+        ProductRequest request, long? userId,
         CancellationToken cancellationToken = default);
 
-    Task<long> CreateAsync(
-        ProductRequest request,
-        long? userId,
+    Task<ProductResponse?> UpdateAsync(
+        Guid id, ProductRequest request, long? userId,
         CancellationToken cancellationToken = default);
 
-    Task<bool> UpdateAsync(
-        long productId,
-        ProductRequest request,
-        long? userId,
-        CancellationToken cancellationToken = default);
-
-    Task<bool> SoftDeleteAsync(
-        long productId,
-        long? userId,
+    Task<bool> DeleteAsync(
+        Guid id, long? userId,
         CancellationToken cancellationToken = default);
 
     Task<bool> RestoreAsync(
-        long productId,
+        Guid id, long? userId,
         CancellationToken cancellationToken = default);
 }

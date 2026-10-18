@@ -2,7 +2,7 @@
 
 public class BackupHistory
 {
-    public long BackupHistoryId { get; set; }
+    public Guid BackupHistoryId { get; set; }
 
     public string BackupFileName { get; set; } = string.Empty;
 

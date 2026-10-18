@@ -2,7 +2,7 @@
 
 public class NumberSequence
 {
-    public long NumberSequenceId { get; set; }
+    public Guid NumberSequenceId { get; set; }
 
     public string SequenceName { get; set; } = string.Empty;
 

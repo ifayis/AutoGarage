@@ -1,12 +1,15 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class InventoryLot
 {
-    public long InventoryLotId { get; set; }
+    public Guid InventoryLotId { get; set; }
 
-    public long ProductId { get; set; }
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
 
-    public long PurchaseItemId { get; set; }
+    public Guid PurchaseItemId { get; set; }
+    public PurchaseItem? PurchaseItem { get; set; }
 
     public string LotNumber { get; set; } = string.Empty;
 
@@ -19,4 +22,7 @@ public class InventoryLot
     public decimal UnitCost { get; set; }
 
     public bool IsExhausted { get; set; }
+
+    public ICollection<SaleItemCostAllocation> CostAllocations { get; set; }
+        = new List<SaleItemCostAllocation>();
 }

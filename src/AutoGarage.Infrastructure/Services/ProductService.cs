@@ -6,7 +6,7 @@ using AutoGarage.Domain.Entities;
 
 namespace AutoGarage.Infrastructure.Services;
 
-public class ProductService : IProductService
+public sealed class ProductService : IProductService
 {
     private readonly IProductRepository _repository;
 
@@ -16,203 +16,268 @@ public class ProductService : IProductService
     }
 
     public async Task<ProductPagedResponse> GetAllAsync(
-        string? search, long? categoryId, int page, int pageSize,
+        string? search, Guid? categoryId, int page, int pageSize,
         bool includeDeleted = false,
         CancellationToken cancellationToken = default)
     {
-        if (page < 1)
-            throw new ArgumentOutOfRangeException(nameof(page), "Page must be at least 1.");
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
 
-        if (pageSize < 1 || pageSize > 100)
-            throw new ArgumentOutOfRangeException(nameof(pageSize),
-                "Page size must be between 1 and 100.");
-
-        if (categoryId is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(categoryId));
-
-        var items = await _repository.GetAllAsync(
-            search, categoryId, page, pageSize, includeDeleted, cancellationToken);
-
-        var totalCount = await _repository.CountAsync(
-            search, categoryId, includeDeleted, cancellationToken);
+        var (items, total) = await _repository.GetAllAsync(
+            search, categoryId, page, pageSize,
+            includeDeleted, cancellationToken);
 
         return new ProductPagedResponse
         {
             Items = items.Select(Map).ToList(),
             Page = page,
             PageSize = pageSize,
-            TotalCount = totalCount,
-            TotalPages = (int)Math.Ceiling(totalCount / (double)pageSize)
+            TotalCount = total
         };
     }
 
     public async Task<ProductResponse?> GetByIdAsync(
-        long productId, CancellationToken cancellationToken = default)
+        Guid id, CancellationToken cancellationToken = default)
     {
-        if (productId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(productId));
+        var product = await _repository.GetByIdAsync(id, cancellationToken);
 
-        var product = await _repository.GetByIdAsync(productId, cancellationToken);
-        return product is null ? null : Map(product);
+        return product is null || product.IsDeleted ? null : Map(product);
     }
 
-    public async Task<long> CreateAsync(
+    public async Task<ProductResponse> CreateAsync(
         ProductRequest request, long? userId,
         CancellationToken cancellationToken = default)
     {
-        Validate(request);
-
-        request.ProductCode = request.ProductCode.Trim();
+        var code = request.ProductCode.Trim();
 
         if (await _repository.ProductCodeExistsAsync(
-            request.ProductCode, cancellationToken: cancellationToken))
-            throw new InvalidOperationException("This product code already exists.");
+                code, null, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "A product with this code already exists.");
+        }
 
         if (!await _repository.CategoryExistsAsync(
-            request.CategoryId, cancellationToken))
+                request.CategoryId, cancellationToken))
+        {
             throw new InvalidOperationException(
-                "The selected category does not exist, is deleted, or is inactive.");
+                "The selected category does not exist or is inactive.");
+        }
+
+        var barcodes = NormalizeBarcodes(request.Barcodes);
+
+        foreach (var barcode in barcodes)
+        {
+            if (await _repository.BarcodeExistsAsync(
+                    barcode, null, cancellationToken))
+            {
+                throw new InvalidOperationException(
+                    $"Barcode '{barcode}' is already assigned to another product.");
+            }
+        }
 
         var product = new Product
         {
-            ProductCode = request.ProductCode,
+            ProductId = Guid.NewGuid(),
+            ProductCode = code,
             ProductName = request.ProductName.Trim(),
             PartName = Clean(request.PartName),
             CategoryId = request.CategoryId,
-            Brand = Clean(request.Brand),
-            Description = Clean(request.Description),
+            CarCompany = Clean(request.CarCompany),
             Unit = request.Unit.Trim(),
-            PurchasePrice = request.PurchasePrice,
             SellingPrice = request.SellingPrice,
             VATApplicable = request.VATApplicable,
             RestockLevel = request.RestockLevel,
             MinimumStock = request.MinimumStock,
             IsActive = request.IsActive,
+            CreatedAt = DateTime.UtcNow,
             CreatedBy = userId,
-            Barcodes = NormalizeBarcodes(request.Barcodes)
+            ProductBarcodes = barcodes.Select((value, index) =>
+                new ProductBarcode
+                {
+                    Barcode = value,
+                    IsPrimary = index == 0,
+                    CreatedAt = DateTime.UtcNow
+                }).ToList()
         };
 
-        return await _repository.CreateAsync(product, cancellationToken);
+        await _repository.AddAsync(product, cancellationToken);
+        await _repository.SaveChangesAsync(cancellationToken);
+
+        var saved = await _repository.GetByIdAsync(
+            product.ProductId, cancellationToken);
+
+        return Map(saved ?? product);
     }
 
-    public async Task<bool> UpdateAsync(
-        long productId, ProductRequest request, long? userId,
+    public async Task<ProductResponse?> UpdateAsync(
+        Guid id, ProductRequest request, long? userId,
         CancellationToken cancellationToken = default)
     {
-        if (productId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(productId));
+        var product = await _repository.GetByIdAsync(id, cancellationToken);
 
-        Validate(request);
-        request.ProductCode = request.ProductCode.Trim();
+        if (product is null || product.IsDeleted)
+            return null;
 
         if (await _repository.ProductCodeExistsAsync(
-            request.ProductCode, productId, cancellationToken))
-            throw new InvalidOperationException("This product code already exists.");
+                request.ProductCode.Trim(), id, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "A product with this code already exists.");
+        }
 
         if (!await _repository.CategoryExistsAsync(
-            request.CategoryId, cancellationToken))
-            throw new InvalidOperationException(
-                "The selected category does not exist, is deleted, or is inactive.");
-
-        var product = new Product
+                request.CategoryId, cancellationToken))
         {
-            ProductId = productId,
-            ProductCode = request.ProductCode,
-            ProductName = request.ProductName.Trim(),
-            PartName = Clean(request.PartName),
-            CategoryId = request.CategoryId,
-            Brand = Clean(request.Brand),
-            Description = Clean(request.Description),
-            Unit = request.Unit.Trim(),
-            PurchasePrice = request.PurchasePrice,
-            SellingPrice = request.SellingPrice,
-            VATApplicable = request.VATApplicable,
-            RestockLevel = request.RestockLevel,
-            MinimumStock = request.MinimumStock,
-            IsActive = request.IsActive,
-            UpdatedBy = userId,
-            Barcodes = NormalizeBarcodes(request.Barcodes)
-        };
+            throw new InvalidOperationException(
+                "The selected category does not exist or is inactive.");
+        }
 
-        return await _repository.UpdateAsync(product, cancellationToken);
+        var barcodes = NormalizeBarcodes(request.Barcodes);
+
+        foreach (var barcode in barcodes)
+        {
+            if (await _repository.BarcodeExistsAsync(
+                    barcode, id, cancellationToken))
+            {
+                throw new InvalidOperationException(
+                    $"Barcode '{barcode}' is already assigned to another product.");
+            }
+        }
+
+        product.ProductCode = request.ProductCode.Trim();
+        product.ProductName = request.ProductName.Trim();
+        product.PartName = Clean(request.PartName);
+        product.CategoryId = request.CategoryId;
+        product.CarCompany = Clean(request.CarCompany);
+        product.Unit = request.Unit.Trim();
+        product.SellingPrice = request.SellingPrice;
+        product.VATApplicable = request.VATApplicable;
+        product.RestockLevel = request.RestockLevel;
+        product.MinimumStock = request.MinimumStock;
+        product.IsActive = request.IsActive;
+        product.UpdatedAt = DateTime.UtcNow;
+        product.UpdatedBy = userId;
+
+        // Replace the barcode collection for this product.
+        product.ProductBarcodes.Clear();
+
+        foreach (var (barcode, index) in barcodes.Select((b, i) => (b, i)))
+        {
+            product.ProductBarcodes.Add(new ProductBarcode
+            {
+                Barcode = barcode,
+                IsPrimary = index == 0,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        await _repository.SaveChangesAsync(cancellationToken);
+
+        return Map(product);
     }
 
-    public Task<bool> SoftDeleteAsync(
-        long productId, long? userId,
+    public async Task<bool> DeleteAsync(
+        Guid id, long? userId,
         CancellationToken cancellationToken = default)
     {
-        if (productId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(productId));
+        var product = await _repository.GetByIdAsync(id, cancellationToken);
 
-        return _repository.SoftDeleteAsync(productId, userId, cancellationToken);
+        if (product is null || product.IsDeleted)
+            return false;
+
+        product.IsDeleted = true;
+        product.IsActive = false;
+        product.DeletedAt = DateTime.UtcNow;
+        product.DeletedBy = userId;
+        product.UpdatedAt = DateTime.UtcNow;
+        product.UpdatedBy = userId;
+
+        await _repository.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
-    public Task<bool> RestoreAsync(
-        long productId, CancellationToken cancellationToken = default)
+    public async Task<bool> RestoreAsync(
+        Guid id, long? userId,
+        CancellationToken cancellationToken = default)
     {
-        if (productId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(productId));
+        var product = await _repository.GetByIdAsync(id, cancellationToken);
 
-        return _repository.RestoreAsync(productId, cancellationToken);
+        if (product is null || !product.IsDeleted)
+            return false;
+
+        if (await _repository.ProductCodeExistsAsync(
+                product.ProductCode, id, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "Another product already uses this product code.");
+        }
+
+        if (!await _repository.CategoryExistsAsync(
+                product.CategoryId, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "Restore the associated category first, or assign an active category.");
+        }
+
+        foreach (var barcode in product.ProductBarcodes)
+        {
+            if (await _repository.BarcodeExistsAsync(
+                    barcode.Barcode, id, cancellationToken))
+            {
+                throw new InvalidOperationException(
+                    $"Barcode '{barcode.Barcode}' is already assigned to another product.");
+            }
+        }
+
+        product.IsDeleted = false;
+        product.IsActive = true;
+        product.DeletedAt = null;
+        product.DeletedBy = null;
+        product.UpdatedAt = DateTime.UtcNow;
+        product.UpdatedBy = userId;
+
+        await _repository.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
-    private static void Validate(ProductRequest request)
+    private static List<string> NormalizeBarcodes(IEnumerable<string>? values)
     {
-        if (string.IsNullOrWhiteSpace(request.ProductCode))
-            throw new ArgumentException("Product code is required.");
-
-        if (string.IsNullOrWhiteSpace(request.ProductName))
-            throw new ArgumentException("Product name is required.");
-
-        if (string.IsNullOrWhiteSpace(request.Unit))
-            throw new ArgumentException("Unit is required.");
-
-        if (request.PurchasePrice < 0 || request.SellingPrice < 0 ||
-            request.RestockLevel < 0 || request.MinimumStock < 0)
-            throw new ArgumentException("Prices and stock levels cannot be negative.");
-
-        if (request.Barcodes is null)
-            throw new ArgumentException("Barcodes cannot be null.");
-
-        if (request.Barcodes.Any(b => b?.Trim().Length > 100))
-            throw new ArgumentException("Each barcode must be 100 characters or fewer.");
-
-        var normalized = NormalizeBarcodes(request.Barcodes);
-        if (normalized.Count != request.Barcodes
-                .Count(b => !string.IsNullOrWhiteSpace(b)))
-            throw new ArgumentException("Duplicate barcodes are not allowed.");
-    }
-
-    private static List<string> NormalizeBarcodes(List<string> barcodes) =>
-        barcodes
-            .Where(b => !string.IsNullOrWhiteSpace(b))
-            .Select(b => b.Trim())
+        var barcodes = (values ?? [])
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        if (barcodes.Any(x => x.Length > 150))
+            throw new InvalidOperationException(
+                "A barcode cannot exceed 150 characters.");
+
+        return barcodes;
+    }
 
     private static string? Clean(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static ProductResponse Map(Product p) => new()
+    private static ProductResponse Map(Product x) => new()
     {
-        ProductId = p.ProductId,
-        ProductCode = p.ProductCode,
-        ProductName = p.ProductName,
-        PartName = p.PartName,
-        CategoryId = p.CategoryId,
-        CategoryName = p.CategoryName,
-        Brand = p.Brand,
-        Description = p.Description,
-        Unit = p.Unit,
-        PurchasePrice = p.PurchasePrice,
-        SellingPrice = p.SellingPrice,
-        VATApplicable = p.VATApplicable,
-        RestockLevel = p.RestockLevel,
-        MinimumStock = p.MinimumStock,
-        IsActive = p.IsActive,
-        IsDeleted = p.IsDeleted,
-        CreatedAt = p.CreatedAt,
-        UpdatedAt = p.UpdatedAt,
-        Barcodes = p.Barcodes
+        ProductId = x.ProductId,
+        ProductCode = x.ProductCode,
+        ProductName = x.ProductName,
+        PartName = x.PartName,
+        CategoryId = x.CategoryId,
+        CategoryName = x.Category?.CategoryName,
+        CarCompany = x.CarCompany,
+        Unit = x.Unit,
+        SellingPrice = x.SellingPrice,
+        VATApplicable = x.VATApplicable,
+        RestockLevel = x.RestockLevel,
+        MinimumStock = x.MinimumStock,
+        IsActive = x.IsActive,
+        IsDeleted = x.IsDeleted,
+        CreatedAt = x.CreatedAt,
+        Barcodes = x.ProductBarcodes
+            .Select(b => b.Barcode)
+            .ToList()
     };
 }

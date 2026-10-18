@@ -1,12 +1,15 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class StockMovement
 {
-    public long StockMovementId { get; set; }
+    public Guid StockMovementId { get; set; }
 
-    public long ProductId { get; set; }
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
 
-    public long? InventoryLotId { get; set; }
+    public Guid InventoryLotId { get; set; }
+    public InventoryLot? InventoryLot { get; set; }
 
     public string MovementType { get; set; } = string.Empty;
 

@@ -1,12 +1,17 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class ProductLocation
 {
-    public long ProductLocationId { get; set; }
+    public Guid ProductLocationId { get; set; }
 
-    public long ProductId { get; set; }
+    public Guid ProductId { get; set; }
 
-    public long StoreRoomLocationId { get; set; }
+    public Product? Product { get; set; }
+
+    public Guid StoreRoomLocationId { get; set; }
+
+    public StoreRoomLocation? StoreRoomLocation { get; set; }
 
     public bool IsPrimary { get; set; }
 

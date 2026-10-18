@@ -5,39 +5,26 @@ namespace AutoGarage.Application.Interfaces.Services;
 
 public interface ICategoryService
 {
-    Task<PagedResponse<CategoryResponse>> GetAllAsync(
-        string? search,
-        int page,
-        int pageSize,
-        CancellationToken cancellationToken = default);
-
-    Task<PagedResponse<CategoryResponse>> GetDeletedAsync(
-        string? search,
-        int page,
-        int pageSize,
+    Task<CategoryPagedResponse> GetAllAsync(
+        string? search, int page, int pageSize, bool includeDeleted = false,
         CancellationToken cancellationToken = default);
 
     Task<CategoryResponse?> GetByIdAsync(
-        long categoryId,
-        CancellationToken cancellationToken = default);
+        Guid id, CancellationToken cancellationToken = default);
 
     Task<CategoryResponse> CreateAsync(
-        CategoryRequest request,
-        long? userId,
+        CategoryRequest request, long? userId,
         CancellationToken cancellationToken = default);
 
     Task<CategoryResponse?> UpdateAsync(
-        long categoryId,
-        CategoryRequest request,
-        long? userId,
+        Guid id, CategoryRequest request, long? userId,
         CancellationToken cancellationToken = default);
 
     Task<bool> DeleteAsync(
-        long categoryId,
-        long? userId,
+        Guid id, long? userId,
         CancellationToken cancellationToken = default);
 
     Task<bool> RestoreAsync(
-        long categoryId,
+        Guid id, long? userId,
         CancellationToken cancellationToken = default);
 }

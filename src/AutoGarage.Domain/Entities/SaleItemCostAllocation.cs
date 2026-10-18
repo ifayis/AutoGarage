@@ -1,12 +1,15 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class SaleItemCostAllocation
 {
-    public long SaleItemCostAllocationId { get; set; }
+    public Guid SaleItemCostAllocationId { get; set; }
 
-    public long SaleItemId { get; set; }
+    public Guid SaleItemId { get; set; }
+    public SaleItem? SaleItem { get; set; }
 
-    public long InventoryLotId { get; set; }
+    public Guid InventoryLotId { get; set; }
+    public InventoryLot? InventoryLot { get; set; }
 
     public decimal QuantityAllocated { get; set; }
 

@@ -1,12 +1,14 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class Purchase
 {
-    public long PurchaseId { get; set; }
+    public Guid PurchaseId { get; set; }
 
     public string PurchaseNumber { get; set; } = string.Empty;
 
-    public long SupplierId { get; set; }
+    public Guid SupplierId { get; set; }
+    public Supplier? Supplier { get; set; }
 
     public DateTime PurchaseDate { get; set; }
 
@@ -33,4 +35,7 @@ public class Purchase
     public bool IsDeleted { get; set; }
 
     public DateTime? DeletedAt { get; set; }
+
+    public ICollection<PurchaseItem> PurchaseItems { get; set; }
+        = new List<PurchaseItem>();
 }

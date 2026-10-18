@@ -1,9 +1,9 @@
 ﻿
-using System.Security.Claims;
 using AutoGarage.Application.Features.Categories;
 using AutoGarage.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace AutoGarage.Api.Controllers;
 
@@ -12,82 +12,57 @@ namespace AutoGarage.Api.Controllers;
 [Authorize]
 public sealed class CategoriesController : ControllerBase
 {
-    private readonly ICategoryService _categoryService;
+    private readonly ICategoryService _service;
 
-    public CategoriesController(ICategoryService categoryService)
+    public CategoriesController(ICategoryService service)
     {
-        _categoryService = categoryService;
+        _service = service;
     }
 
+    private long? CurrentUserId =>
+        long.TryParse(
+            User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var id) ? id : null;
+
     [HttpGet]
-    public async Task<IActionResult> GetAll(
+    public async Task<ActionResult<CategoryPagedResponse>> GetAll(
         [FromQuery] string? search,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var result = await _categoryService.GetAllAsync(
-                search, page, pageSize, cancellationToken);
-
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        return Ok(await _service.GetAllAsync(
+            search, page, pageSize, false, cancellationToken));
     }
 
     [HttpGet("deleted")]
-    public async Task<IActionResult> GetDeleted(
+    public async Task<ActionResult<CategoryPagedResponse>> GetDeleted(
         [FromQuery] string? search,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var result = await _categoryService.GetDeletedAsync(
-                search, page, pageSize, cancellationToken);
-
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        return Ok(await _service.GetAllAsync(
+            search, page, pageSize, true, cancellationToken));
     }
 
-    [HttpGet("{id:long}")]
-    public async Task<IActionResult> GetById(
-        long id,
-        CancellationToken cancellationToken)
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<CategoryResponse>> GetById(
+        Guid id, CancellationToken cancellationToken)
     {
-        try
-        {
-            var result = await _categoryService.GetByIdAsync(
-                id, cancellationToken);
-
-            return result is null
-                ? NotFound(new { message = "Category not found." })
-                : Ok(result);
-        }
-        catch (ArgumentOutOfRangeException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        var result = await _service.GetByIdAsync(id, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create(
+    public async Task<ActionResult<CategoryResponse>> Create(
         [FromBody] CategoryRequest request,
         CancellationToken cancellationToken)
     {
         try
         {
-            var result = await _categoryService.CreateAsync(
-                request, GetUserId(), cancellationToken);
+            var result = await _service.CreateAsync(
+                request, CurrentUserId, cancellationToken);
 
             return CreatedAtAction(
                 nameof(GetById),
@@ -98,87 +73,57 @@ public sealed class CategoriesController : ControllerBase
         {
             return Conflict(new { message = ex.Message });
         }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
     }
 
-    [HttpPut("{id:long}")]
-    public async Task<IActionResult> Update(
-        long id,
-        [FromBody] CategoryRequest request,
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<CategoryResponse>> Update(
+        Guid id, [FromBody] CategoryRequest request,
         CancellationToken cancellationToken)
     {
         try
         {
-            var result = await _categoryService.UpdateAsync(
-                id, request, GetUserId(), cancellationToken);
+            var result = await _service.UpdateAsync(
+                id, request, CurrentUserId, cancellationToken);
 
-            return result is null
-                ? NotFound(new { message = "Category not found." })
-                : Ok(result);
+            return result is null ? NotFound() : Ok(result);
         }
         catch (InvalidOperationException ex)
         {
             return Conflict(new { message = ex.Message });
         }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
     }
 
-    [HttpDelete("{id:long}")]
+    [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(
-        long id,
-        CancellationToken cancellationToken)
+        Guid id, CancellationToken cancellationToken)
     {
         try
         {
-            var deleted = await _categoryService.DeleteAsync(
-                id, GetUserId(), cancellationToken);
+            var result = await _service.DeleteAsync(
+                id, CurrentUserId, cancellationToken);
 
-            return deleted
-                ? NoContent()
-                : NotFound(new { message = "Category not found." });
+            return result ? NoContent() : NotFound();
         }
         catch (InvalidOperationException ex)
         {
             return Conflict(new { message = ex.Message });
         }
-        catch (ArgumentOutOfRangeException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
     }
 
-    [HttpPost("{id:long}/restore")]
+    [HttpPost("{id:guid}/restore")]
     public async Task<IActionResult> Restore(
-        long id,
-        CancellationToken cancellationToken)
+        Guid id, CancellationToken cancellationToken)
     {
         try
         {
-            var restored = await _categoryService.RestoreAsync(
-                id, cancellationToken);
+            var result = await _service.RestoreAsync(
+                id, CurrentUserId, cancellationToken);
 
-            return restored
-                ? Ok(new { message = "Category restored successfully." })
-                : NotFound(new { message = "Deleted category not found." });
+            return result ? NoContent() : NotFound();
         }
-        catch (ArgumentOutOfRangeException ex)
+        catch (InvalidOperationException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return Conflict(new { message = ex.Message });
         }
-    }
-
-    private long? GetUserId()
-    {
-        var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        return long.TryParse(value, out var userId)
-            ? userId
-            : null;
     }
 }

@@ -2,7 +2,7 @@
 
 public class VatSettings
 {
-    public long VatSettingsId { get; set; }
+    public Guid VatSettingsId { get; set; }
 
     public decimal VatRate { get; set; }
 

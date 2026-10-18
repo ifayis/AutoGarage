@@ -15,62 +15,42 @@ public sealed class CategoryService : ICategoryService
         _repository = repository;
     }
 
-    public async Task<PagedResponse<CategoryResponse>> GetAllAsync(
-        string? search,
-        int page,
-        int pageSize,
+    public async Task<CategoryPagedResponse> GetAllAsync(
+        string? search, int page, int pageSize,
+        bool includeDeleted = false,
         CancellationToken cancellationToken = default)
     {
-        ValidatePagination(ref page, ref pageSize);
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var categories = await _repository.GetAllAsync(
-            search, page, pageSize, false, cancellationToken);
+        var (items, total) = await _repository.GetAllAsync(
+            search, page, pageSize, includeDeleted, cancellationToken);
 
-        var totalCount = await _repository.CountAsync(
-            search, false, cancellationToken);
-
-        return CreatePagedResponse(categories, page, pageSize, totalCount);
-    }
-
-    public async Task<PagedResponse<CategoryResponse>> GetDeletedAsync(
-        string? search,
-        int page,
-        int pageSize,
-        CancellationToken cancellationToken = default)
-    {
-        ValidatePagination(ref page, ref pageSize);
-
-        var categories = await _repository.GetAllAsync(
-            search, page, pageSize, true, cancellationToken);
-
-        var totalCount = await _repository.CountAsync(
-            search, true, cancellationToken);
-
-        return CreatePagedResponse(categories, page, pageSize, totalCount);
+        return new CategoryPagedResponse
+        {
+            Items = items.Select(Map).ToList(),
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = total
+        };
     }
 
     public async Task<CategoryResponse?> GetByIdAsync(
-        long categoryId,
-        CancellationToken cancellationToken = default)
+        Guid id, CancellationToken cancellationToken = default)
     {
-        if (categoryId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(categoryId));
+        var category = await _repository.GetByIdAsync(id, cancellationToken);
 
-        var category = await _repository.GetByIdAsync(
-            categoryId, cancellationToken);
-
-        return category is null ? null : Map(category);
+        return category is null || category.IsDeleted ? null : Map(category);
     }
 
     public async Task<CategoryResponse> CreateAsync(
-        CategoryRequest request,
-        long? userId,
+        CategoryRequest request, long? userId,
         CancellationToken cancellationToken = default)
     {
-        var name = NormalizeName(request.CategoryName);
+        var name = request.CategoryName.Trim();
 
         if (await _repository.ExistsByNameAsync(
-            name, null, cancellationToken))
+                name, null, cancellationToken))
         {
             throw new InvalidOperationException(
                 "A category with this name already exists.");
@@ -78,167 +58,105 @@ public sealed class CategoryService : ICategoryService
 
         var category = new Category
         {
+            CategoryId = Guid.NewGuid(),
             CategoryName = name,
-            Description = NormalizeDescription(request.Description),
             IsActive = request.IsActive,
+            CreatedAt = DateTime.UtcNow,
             CreatedBy = userId
         };
 
-        var id = await _repository.CreateAsync(
-            category, cancellationToken);
+        await _repository.AddAsync(category, cancellationToken);
+        await _repository.SaveChangesAsync(cancellationToken);
 
-        var created = await _repository.GetByIdAsync(
-            id, cancellationToken);
-
-        if (created is null)
-            throw new InvalidOperationException(
-                "The category was created but could not be retrieved.");
-
-        return Map(created);
+        return Map(category);
     }
 
     public async Task<CategoryResponse?> UpdateAsync(
-        long categoryId,
-        CategoryRequest request,
-        long? userId,
+        Guid id, CategoryRequest request, long? userId,
         CancellationToken cancellationToken = default)
     {
-        if (categoryId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(categoryId));
+        var category = await _repository.GetByIdAsync(id, cancellationToken);
 
-        var existing = await _repository.GetByIdAsync(
-            categoryId, cancellationToken);
-
-        if (existing is null)
+        if (category is null || category.IsDeleted)
             return null;
 
-        var name = NormalizeName(request.CategoryName);
+        var name = request.CategoryName.Trim();
 
         if (await _repository.ExistsByNameAsync(
-            name, categoryId, cancellationToken))
+                name, id, cancellationToken))
         {
             throw new InvalidOperationException(
-                "Another category with this name already exists.");
+                "A category with this name already exists.");
         }
 
-        existing.CategoryName = name;
-        existing.Description = NormalizeDescription(request.Description);
-        existing.IsActive = request.IsActive;
-        existing.UpdatedBy = userId;
+        category.CategoryName = name;
+        category.IsActive = request.IsActive;
+        category.UpdatedAt = DateTime.UtcNow;
+        category.UpdatedBy = userId;
 
-        var updated = await _repository.UpdateAsync(
-            existing, cancellationToken);
+        await _repository.SaveChangesAsync(cancellationToken);
 
-        if (!updated)
-            return null;
-
-        var result = await _repository.GetByIdAsync(
-            categoryId, cancellationToken);
-
-        return result is null ? null : Map(result);
+        return Map(category);
     }
 
     public async Task<bool> DeleteAsync(
-        long categoryId,
-        long? userId,
+        Guid id, long? userId,
         CancellationToken cancellationToken = default)
     {
-        if (categoryId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(categoryId));
+        var category = await _repository.GetByIdAsync(id, cancellationToken);
 
-        var existing = await _repository.GetByIdAsync(
-            categoryId, cancellationToken);
-
-        if (existing is null)
+        if (category is null || category.IsDeleted)
             return false;
 
-        if (await _repository.HasProductsAsync(
-            categoryId, cancellationToken))
+        if (await _repository.HasProductsAsync(id, cancellationToken))
         {
             throw new InvalidOperationException(
-                "This category cannot be deleted because products are assigned to it.");
+                "This category has products. Move or remove those products before deleting it.");
         }
 
-        return await _repository.SoftDeleteAsync(
-            categoryId, userId, cancellationToken);
+        category.IsDeleted = true;
+        category.IsActive = false;
+        category.DeletedAt = DateTime.UtcNow;
+        category.DeletedBy = userId;
+        category.UpdatedAt = DateTime.UtcNow;
+        category.UpdatedBy = userId;
+
+        await _repository.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     public async Task<bool> RestoreAsync(
-        long categoryId,
+        Guid id, long? userId,
         CancellationToken cancellationToken = default)
     {
-        if (categoryId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(categoryId));
+        var category = await _repository.GetByIdAsync(id, cancellationToken);
 
-        return await _repository.RestoreAsync(
-            categoryId, cancellationToken);
-    }
+        if (category is null || !category.IsDeleted)
+            return false;
 
-    private static string NormalizeName(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            throw new ArgumentException("Category name is required.");
-
-        var name = value.Trim();
-
-        if (name.Length < 2 || name.Length > 150)
-            throw new ArgumentException(
-                "Category name must contain between 2 and 150 characters.");
-
-        return name;
-    }
-
-    private static string? NormalizeDescription(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return null;
-
-        var description = value.Trim();
-
-        if (description.Length > 500)
-            throw new ArgumentException(
-                "Description cannot exceed 500 characters.");
-
-        return description;
-    }
-
-    private static void ValidatePagination(ref int page, ref int pageSize)
-    {
-        if (page < 1)
-            throw new ArgumentException("Page must be at least 1.");
-
-        if (pageSize < 1 || pageSize > 100)
-            throw new ArgumentException(
-                "Page size must be between 1 and 100.");
-    }
-
-    private static PagedResponse<CategoryResponse> CreatePagedResponse(
-        IReadOnlyList<Category> categories,
-        int page,
-        int pageSize,
-        int totalCount)
-    {
-        return new PagedResponse<CategoryResponse>
+        if (await _repository.ExistsByNameAsync(
+                category.CategoryName, id, cancellationToken))
         {
-            Items = categories.Select(Map).ToList(),
-            Page = page,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        };
+            throw new InvalidOperationException(
+                "Another category already uses this name. Rename that category before restoring.");
+        }
+
+        category.IsDeleted = false;
+        category.IsActive = true;
+        category.DeletedAt = null;
+        category.DeletedBy = null;
+        category.UpdatedAt = DateTime.UtcNow;
+        category.UpdatedBy = userId;
+
+        await _repository.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
-    private static CategoryResponse Map(Category category)
+    private static CategoryResponse Map(Category x) => new()
     {
-        return new CategoryResponse
-        {
-            CategoryId = category.CategoryId,
-            CategoryName = category.CategoryName,
-            Description = category.Description,
-            IsActive = category.IsActive,
-            CreatedAt = category.CreatedAt,
-            UpdatedAt = category.UpdatedAt,
-            IsDeleted = category.IsDeleted,
-            DeletedAt = category.DeletedAt
-        };
-    }
+        CategoryId = x.CategoryId,
+        CategoryName = x.CategoryName,
+        IsActive = x.IsActive,
+        CreatedAt = x.CreatedAt
+    };
 }

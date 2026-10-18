@@ -5,47 +5,28 @@ namespace AutoGarage.Application.Interfaces.Repositories;
 
 public interface IProductRepository
 {
-    Task<IReadOnlyList<Product>> GetAllAsync(
-        string? search,
-        long? categoryId,
-        int page,
-        int pageSize,
-        bool includeDeleted = false,
-        CancellationToken cancellationToken = default);
-
-    Task<int> CountAsync(
-        string? search,
-        long? categoryId,
+    Task<(IReadOnlyList<Product> Items, int TotalCount)> GetAllAsync(
+        string? search, Guid? categoryId, int page, int pageSize,
         bool includeDeleted = false,
         CancellationToken cancellationToken = default);
 
     Task<Product?> GetByIdAsync(
-        long productId,
-        CancellationToken cancellationToken = default);
+        Guid id, CancellationToken cancellationToken = default);
 
     Task<bool> ProductCodeExistsAsync(
-        string productCode,
-        long? excludeProductId = null,
+        string code, Guid? excludeId = null,
         CancellationToken cancellationToken = default);
 
     Task<bool> CategoryExistsAsync(
-        long categoryId,
+        Guid categoryId, CancellationToken cancellationToken = default);
+
+    Task<bool> BarcodeExistsAsync(
+        string barcode, Guid? excludeProductId = null,
         CancellationToken cancellationToken = default);
 
-    Task<long> CreateAsync(
-        Product product,
-        CancellationToken cancellationToken = default);
+    Task AddAsync(
+        Product product, CancellationToken cancellationToken = default);
 
-    Task<bool> UpdateAsync(
-        Product product,
-        CancellationToken cancellationToken = default);
-
-    Task<bool> SoftDeleteAsync(
-        long productId,
-        long? deletedBy = null,
-        CancellationToken cancellationToken = default);
-
-    Task<bool> RestoreAsync(
-        long productId,
+    Task SaveChangesAsync(
         CancellationToken cancellationToken = default);
 }

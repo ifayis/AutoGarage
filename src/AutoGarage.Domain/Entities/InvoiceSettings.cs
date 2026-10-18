@@ -2,7 +2,7 @@
 
 public class InvoiceSettings
 {
-    public long InvoiceSettingsId { get; set; }
+    public Guid InvoiceSettingsId { get; set; }
 
     public string InvoiceTitle { get; set; } = "Tax Invoice";
 

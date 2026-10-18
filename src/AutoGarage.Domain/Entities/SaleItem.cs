@@ -1,12 +1,15 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class SaleItem
 {
-    public long SaleItemId { get; set; }
+    public Guid SaleItemId { get; set; }
 
-    public long SaleId { get; set; }
+    public Guid SaleId { get; set; }
+    public Sale? Sale { get; set; }
 
-    public long ProductId { get; set; }
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
 
     public decimal Quantity { get; set; }
 
@@ -25,4 +28,7 @@ public class SaleItem
     public decimal GrossProfit { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    public ICollection<SaleItemCostAllocation> CostAllocations { get; set; }
+        = new List<SaleItemCostAllocation>();
 }

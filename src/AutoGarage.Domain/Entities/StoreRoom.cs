@@ -1,14 +1,15 @@
-﻿namespace AutoGarage.Domain.Entities;
+﻿
+namespace AutoGarage.Domain.Entities;
 
 public class StoreRoom
 {
-    public long StoreRoomId { get; set; }
+    public Guid StoreRoomId { get; set; }
 
     public string RoomName { get; set; } = string.Empty;
 
     public string? Description { get; set; }
 
-    public bool IsActive { get; set; }
+    public bool IsActive { get; set; } = true;
 
     public DateTime CreatedAt { get; set; }
 
@@ -17,4 +18,7 @@ public class StoreRoom
     public bool IsDeleted { get; set; }
 
     public DateTime? DeletedAt { get; set; }
+
+    public ICollection<StoreRoomLocation> Locations { get; set; }
+        = new List<StoreRoomLocation>();
 }

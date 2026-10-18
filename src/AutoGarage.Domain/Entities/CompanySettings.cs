@@ -2,7 +2,7 @@
 
 public class CompanySettings
 {
-    public long CompanySettingsId { get; set; }
+    public Guid CompanySettingsId { get; set; }
 
     public string CompanyName { get; set; } = "AutoGarage";
 

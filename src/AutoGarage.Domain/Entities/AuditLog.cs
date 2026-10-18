@@ -2,7 +2,7 @@
 
 public class AuditLog
 {
-    public long AuditLogId { get; set; }
+    public Guid AuditLogId { get; set; }
 
     public long? UserId { get; set; }
 

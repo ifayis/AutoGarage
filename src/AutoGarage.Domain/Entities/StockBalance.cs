@@ -8,7 +8,7 @@ public class StockBalance
     public Guid ProductId { get; set; }
     public Product? Product { get; set; }
 
-    public decimal QuantityOnHand { get; set; }
+    public int QuantityOnHand { get; set; }
 
     public DateTime? LastMovementAt { get; set; }
 

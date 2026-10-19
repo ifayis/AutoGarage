@@ -15,9 +15,9 @@ public class InventoryLot
 
     public DateTime ReceivedDate { get; set; }
 
-    public decimal OriginalQuantity { get; set; }
+    public int OriginalQuantity { get; set; }
 
-    public decimal RemainingQuantity { get; set; }
+    public int RemainingQuantity { get; set; }
 
     public decimal UnitCost { get; set; }
 

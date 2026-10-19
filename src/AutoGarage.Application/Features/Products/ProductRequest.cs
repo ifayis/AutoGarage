@@ -26,7 +26,7 @@ public sealed class ProductRequest
     [StringLength(50)]
     public string Unit { get; set; } = "Piece";
 
-    [Range(typeof(decimal), "0", "1")]
+    [Range(typeof(decimal), "0", "99.99")]
     public decimal SellingPrice { get; set; }
 
     public bool VATApplicable { get; set; }

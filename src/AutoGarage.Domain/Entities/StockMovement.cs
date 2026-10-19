@@ -13,9 +13,9 @@ public class StockMovement
 
     public string MovementType { get; set; } = string.Empty;
 
-    public decimal QuantityIn { get; set; }
+    public int QuantityIn { get; set; }
 
-    public decimal QuantityOut { get; set; }
+    public int QuantityOut { get; set; }
 
     public decimal UnitCost { get; set; }
 

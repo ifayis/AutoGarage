@@ -54,7 +54,7 @@ builder.Services.AddSwaggerGen(options =>
 
 builder.Services.AddDbContext<AutoGarageDbContext>(options =>
     options.UseSqlServer(
-        builder.Configuration.GetConnectionString("AutoGarageDb")));
+        builder.Configuration.GetConnectionString("AutoGarageDb"), sqlOptions => sqlOptions.CommandTimeout(180)));
 
 builder.Services.AddScoped<IDbConnectionFactory, SqlConnectionFactory>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();

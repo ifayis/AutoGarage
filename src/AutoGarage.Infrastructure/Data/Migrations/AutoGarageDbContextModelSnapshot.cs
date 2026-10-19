@@ -264,9 +264,9 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<decimal>("OriginalQuantity")
+                    b.Property<int>("OriginalQuantity")
                         .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                        .HasColumnType("int");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uniqueidentifier");
@@ -277,9 +277,9 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<DateTime>("ReceivedDate")
                         .HasColumnType("datetime2");
 
-                    b.Property<decimal>("RemainingQuantity")
+                    b.Property<int>("RemainingQuantity")
                         .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                        .HasColumnType("int");
 
                     b.Property<decimal>("UnitCost")
                         .HasPrecision(18, 3)
@@ -400,9 +400,9 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<decimal>("MinimumStock")
+                    b.Property<int>("MinimumStock")
                         .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                        .HasColumnType("int");
 
                     b.Property<string>("PartName")
                         .HasMaxLength(250)
@@ -418,9 +418,9 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasMaxLength(250)
                         .HasColumnType("nvarchar(250)");
 
-                    b.Property<decimal>("RestockLevel")
+                    b.Property<int>("RestockLevel")
                         .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                        .HasColumnType("int");
 
                     b.Property<decimal>("SellingPrice")
                         .HasPrecision(18, 3)
@@ -609,9 +609,9 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<Guid>("PurchaseId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("Quantity")
+                    b.Property<int>("Quantity")
                         .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                        .HasColumnType("int");
 
                     b.Property<decimal>("UnitCost")
                         .HasPrecision(18, 3)
@@ -848,9 +848,9 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("QuantityOnHand")
+                    b.Property<int>("QuantityOnHand")
                         .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                        .HasColumnType("int");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
@@ -888,13 +888,13 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("QuantityIn")
+                    b.Property<int>("QuantityIn")
                         .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                        .HasColumnType("int");
 
-                    b.Property<decimal>("QuantityOut")
+                    b.Property<int>("QuantityOut")
                         .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                        .HasColumnType("int");
 
                     b.Property<long?>("ReferenceId")
                         .HasColumnType("bigint");

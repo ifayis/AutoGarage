@@ -23,9 +23,9 @@ public class Product
 
     public bool VATApplicable { get; set; }
 
-    public decimal RestockLevel { get; set; }
+    public int RestockLevel { get; set; }
 
-    public decimal MinimumStock { get; set; }
+    public int MinimumStock { get; set; }
 
     public bool IsActive { get; set; } = true;
 

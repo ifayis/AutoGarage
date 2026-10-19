@@ -31,11 +31,9 @@ public sealed class ProductRequest
 
     public bool VATApplicable { get; set; }
 
-    [Range(typeof(decimal), "0", "10")]
-    public decimal RestockLevel { get; set; }
+    public int RestockLevel { get; set; }
 
-    [Range(typeof(decimal), "0", "20")]
-    public decimal MinimumStock { get; set; }
+    public int MinimumStock { get; set; }
 
     public bool IsActive { get; set; } = true;
 

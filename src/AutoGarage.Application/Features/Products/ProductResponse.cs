@@ -13,8 +13,8 @@ public sealed class ProductResponse
     public string Unit { get; set; } = "Piece";
     public decimal SellingPrice { get; set; }
     public bool VATApplicable { get; set; }
-    public decimal RestockLevel { get; set; }
-    public decimal MinimumStock { get; set; }
+    public int RestockLevel { get; set; }
+    public int MinimumStock { get; set; }
     public bool IsActive { get; set; }
     public bool IsDeleted { get; set; }
     public DateTime CreatedAt { get; set; }

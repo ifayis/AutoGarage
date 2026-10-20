@@ -28,6 +28,7 @@ public sealed class ProductRepository : IProductRepository
             .AsNoTracking()
             .Include(x => x.Category)
             .Include(x => x.ProductBarcodes)
+            .Include(x => x.StockBalances)
             .AsQueryable();
 
         query = includeDeleted
@@ -67,6 +68,7 @@ public sealed class ProductRepository : IProductRepository
         return _db.Products
             .Include(x => x.Category)
             .Include(x => x.ProductBarcodes)
+            .Include(x => x.StockBalances)
             .FirstOrDefaultAsync(
                 x => x.ProductId == id, cancellationToken);
     }

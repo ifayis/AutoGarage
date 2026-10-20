@@ -11,7 +11,7 @@ public class SaleItem
     public Guid ProductId { get; set; }
     public Product? Product { get; set; }
 
-    public decimal Quantity { get; set; }
+    public int Quantity { get; set; }
 
     public decimal UnitSellingPrice { get; set; }
 

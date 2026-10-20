@@ -333,6 +333,7 @@ public sealed class ProductService : IProductService
         VATApplicable = x.VATApplicable,
         RestockLevel = x.RestockLevel,
         MinimumStock = x.MinimumStock,
+        AvailableStock = x.StockBalances.Sum(s => s.QuantityOnHand),
         IsActive = x.IsActive,
         IsDeleted = x.IsDeleted,
         CreatedAt = x.CreatedAt,

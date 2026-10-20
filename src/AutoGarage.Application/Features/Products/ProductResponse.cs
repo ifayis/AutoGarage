@@ -15,6 +15,7 @@ public sealed class ProductResponse
     public bool VATApplicable { get; set; }
     public int RestockLevel { get; set; }
     public int MinimumStock { get; set; }
+    public int AvailableStock { get; set; }
     public bool IsActive { get; set; }
     public bool IsDeleted { get; set; }
     public DateTime CreatedAt { get; set; }

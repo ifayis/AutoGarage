@@ -238,8 +238,7 @@ public sealed class SaleRepository : ISaleRepository
                         QuantityOut = allocatedQuantity,
                         UnitCost = lot.UnitCost,
                         ReferenceType = "Sale",
-                        // ReferenceId will be populated after its schema migration.
-                        ReferenceId = null,
+                        ReferenceId = sale.SaleId,
                         MovementDate = DateTime.Now,
                         Notes = sale.InvoiceNumber,
                         CreatedAt = DateTime.Now

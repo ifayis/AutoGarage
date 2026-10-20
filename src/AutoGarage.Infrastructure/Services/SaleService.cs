@@ -276,8 +276,7 @@ public sealed class SaleService : ISaleService
             SaleId = sale.SaleId,
             InvoiceNumber = sale.InvoiceNumber,
             CustomerId = sale.CustomerId,
-            // CustomerName is left unset until the actual Customer entity
-            // name property is confirmed.
+            CustomerName = sale.Customer?.CustomerName,
             SaleDate = sale.SaleDate,
             CurrencyCode = sale.CurrencyCode,
             SubTotal = sale.SubTotal,

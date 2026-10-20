@@ -265,7 +265,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("OriginalQuantity")
-                        .HasPrecision(18, 3)
                         .HasColumnType("int");
 
                     b.Property<Guid>("ProductId")
@@ -278,7 +277,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<int>("RemainingQuantity")
-                        .HasPrecision(18, 3)
                         .HasColumnType("int");
 
                     b.Property<decimal>("UnitCost")
@@ -401,7 +399,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("bit");
 
                     b.Property<int>("MinimumStock")
-                        .HasPrecision(18, 3)
                         .HasColumnType("int");
 
                     b.Property<string>("PartName")
@@ -419,7 +416,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(250)");
 
                     b.Property<int>("RestockLevel")
-                        .HasPrecision(18, 3)
                         .HasColumnType("int");
 
                     b.Property<decimal>("SellingPrice")
@@ -610,7 +606,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("Quantity")
-                        .HasPrecision(18, 3)
                         .HasColumnType("int");
 
                     b.Property<decimal>("UnitCost")
@@ -736,9 +731,8 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("Quantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("decimal(18,3)");
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
 
                     b.Property<Guid>("SaleId")
                         .HasColumnType("uniqueidentifier");
@@ -849,7 +843,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("QuantityOnHand")
-                        .HasPrecision(18, 3)
                         .HasColumnType("int");
 
                     b.Property<DateTime>("UpdatedAt")
@@ -889,15 +882,13 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("QuantityIn")
-                        .HasPrecision(18, 3)
                         .HasColumnType("int");
 
                     b.Property<int>("QuantityOut")
-                        .HasPrecision(18, 3)
                         .HasColumnType("int");
 
-                    b.Property<long?>("ReferenceId")
-                        .HasColumnType("bigint");
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("ReferenceType")
                         .HasColumnType("nvarchar(max)");

@@ -1,3 +1,5 @@
+using AutoGarage.Application.Features.Customers;
+using AutoGarage.Application.Features.Sales;
 using AutoGarage.Application.Interfaces.Data;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Security;
@@ -6,12 +8,11 @@ using AutoGarage.Infrastructure.Data;
 using AutoGarage.Infrastructure.Repositories;
 using AutoGarage.Infrastructure.Security;
 using AutoGarage.Infrastructure.Services;
-using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
-using Microsoft.EntityFrameworkCore;
-using AutoGarage.Application.Features.Sales;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
@@ -71,6 +72,8 @@ builder.Services.AddScoped<IPurchaseRepository, PurchaseRepository>();
 builder.Services.AddScoped<IPurchaseService, PurchaseService>();
 builder.Services.AddScoped<ISaleRepository, SaleRepository>();
 builder.Services.AddScoped<ISaleService, SaleService>();
+builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
+builder.Services.AddScoped<ICustomerService, CustomerService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

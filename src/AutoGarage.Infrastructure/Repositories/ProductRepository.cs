@@ -113,6 +113,16 @@ public sealed class ProductRepository : IProductRepository
         return _db.Products.AddAsync(product, cancellationToken).AsTask();
     }
 
+
+    public Task RemoveBarcodeAsync(
+        ProductBarcode barcode,
+        CancellationToken cancellationToken = default)
+    {
+        _db.ProductBarcodes.Remove(barcode);
+        return Task.CompletedTask;
+    }
+
+
     public Task SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {

@@ -1,3 +1,4 @@
+
 using AutoGarage.Application.Features.Purchases;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Services;
@@ -9,7 +10,8 @@ public sealed class PurchaseService : IPurchaseService
 {
     private readonly IPurchaseRepository _repository;
 
-    public PurchaseService(IPurchaseRepository repository) => _repository = repository;
+    public PurchaseService(IPurchaseRepository repository)
+        => _repository = repository;
 
     public async Task<PurchasePagedResponse> GetAllAsync(
         string? search,
@@ -24,7 +26,8 @@ public sealed class PurchaseService : IPurchaseService
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var (purchases, totalCount) = await _repository.GetAllAsync(
-            search, supplierId, fromDate, toDate, page, pageSize, cancellationToken);
+            search, supplierId, fromDate, toDate,
+            page, pageSize, cancellationToken);
 
         return new PurchasePagedResponse
         {
@@ -39,7 +42,9 @@ public sealed class PurchaseService : IPurchaseService
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var purchase = await _repository.GetByIdAsync(id, cancellationToken);
+        var purchase = await _repository.GetByIdAsync(
+            id, cancellationToken);
+
         return purchase is null ? null : Map(purchase);
     }
 
@@ -48,40 +53,66 @@ public sealed class PurchaseService : IPurchaseService
         CancellationToken cancellationToken = default)
     {
         if (request.Items is null || request.Items.Count == 0)
-            throw new ArgumentException("At least one purchase item is required.");
+            throw new ArgumentException(
+                "At least one purchase item is required.");
 
-        if (request.Items.GroupBy(x => x.ProductId).Any(g => g.Count() > 1))
-            throw new ArgumentException("A product can appear only once per purchase. Combine its quantities.");
+        if (request.Items.GroupBy(x => x.ProductId)
+            .Any(g => g.Count() > 1))
+        {
+            throw new ArgumentException(
+                "A product can appear only once per purchase. " +
+                "Combine its quantities.");
+        }
 
         if (request.PurchaseDate == default)
             throw new ArgumentException("Purchase date is required.");
 
         if (request.DiscountAmount < 0)
-            throw new ArgumentException("Discount cannot be negative.");
+            throw new ArgumentException(
+                "Discount cannot be negative.");
 
-        if (request.Items.Any(x => x.ProductId == Guid.Empty || x.Quantity <= 0 ||
-                                   x.UnitCost < 0 || x.VATRate < 0 || x.VATRate > 100))
-            throw new ArgumentException("Product, quantity, unit cost, or VAT values are invalid.");
+        if (request.Items.Any(x =>
+                x.ProductId == Guid.Empty ||
+                x.Quantity <= 0 ||
+                x.UnitCost < 0 ||
+                x.VATRate < 0 ||
+                x.VATRate > 100))
+        {
+            throw new ArgumentException(
+                "Product, quantity, unit cost, or VAT values are invalid.");
+        }
 
-        var supplier = await _repository.GetActiveSupplierAsync(request.SupplierId, cancellationToken);
+        var supplier = await _repository.GetActiveSupplierAsync(
+            request.SupplierId, cancellationToken);
+
         if (supplier is null)
-            throw new ArgumentException("The selected supplier does not exist or is inactive.");
+            throw new ArgumentException(
+                "The selected supplier does not exist or is inactive.");
 
-        var productIds = request.Items.Select(x => x.ProductId).Distinct().ToArray();
-        var products = await _repository.GetActiveProductsByIdsAsync(productIds, cancellationToken);
+        var productIds = request.Items
+            .Select(x => x.ProductId)
+            .Distinct()
+            .ToArray();
+
+        var products = await _repository.GetActiveProductsByIdsAsync(
+            productIds, cancellationToken);
+
         if (products.Count != productIds.Length)
-            throw new ArgumentException("One or more selected products do not exist or are inactive.");
+            throw new ArgumentException(
+                "One or more selected products do not exist or are inactive.");
 
         var now = DateTime.UtcNow;
+
         var purchase = new Purchase
         {
             PurchaseId = Guid.NewGuid(),
-            PurchaseNumber = $"PUR-{now:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}",
+            PurchaseNumber =
+                $"PUR-{now:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}",
             SupplierId = supplier.SupplierId,
             PurchaseDate = request.PurchaseDate,
             SupplierInvoiceNo = Clean(request.SupplierInvoiceNo),
             CurrencyCode = "OMR",
-            DiscountAmount = decimal.Round(request.DiscountAmount, 3, MidpointRounding.AwayFromZero),
+            DiscountAmount = RoundMoney(request.DiscountAmount),
             Notes = Clean(request.Notes),
             Status = "Draft",
             CreatedAt = now,
@@ -91,9 +122,26 @@ public sealed class PurchaseService : IPurchaseService
         foreach (var item in request.Items)
         {
             var product = products[item.ProductId];
-            var vatRate = product.VATApplicable ? item.VATRate : 0m;
-            var baseAmount = decimal.Round(item.Quantity * item.UnitCost, 3, MidpointRounding.AwayFromZero);
-            var vatAmount = decimal.Round(baseAmount * vatRate / 100m, 3, MidpointRounding.AwayFromZero);
+
+            // VAT is zero when the product is not VAT-applicable.
+            // VATRate is a percentage: 5 means 5%.
+            var vatRate = product.VATApplicable
+                ? item.VATRate
+                : 0m;
+
+            // Calculate and round VAT for ONE piece/pair first.
+            var unitVat = RoundMoney(
+                item.UnitCost * vatRate / 100m);
+
+            // Multiply the rounded unit VAT by the whole-number quantity.
+            var lineVat = RoundMoney(
+                unitVat * item.Quantity);
+
+            var lineSubtotal = RoundMoney(
+                item.UnitCost * item.Quantity);
+
+            var lineTotal = RoundMoney(
+                lineSubtotal + lineVat);
 
             purchase.PurchaseItems.Add(new PurchaseItem
             {
@@ -103,34 +151,39 @@ public sealed class PurchaseService : IPurchaseService
                 Quantity = item.Quantity,
                 UnitCost = item.UnitCost,
                 VATRate = vatRate,
-                VATAmount = vatAmount,
-                LineTotal = baseAmount + vatAmount,
+                VATAmount = lineVat,
+                LineTotal = lineTotal,
                 CreatedAt = now
             });
         }
 
-        purchase.SubTotal = decimal.Round(
-            purchase.PurchaseItems.Sum(x => x.Quantity * x.UnitCost),
-            3,
-            MidpointRounding.AwayFromZero);
+        // Sum item subtotals, excluding VAT.
+        purchase.SubTotal = RoundMoney(
+            purchase.PurchaseItems.Sum(
+                x => x.Quantity * x.UnitCost));
 
         if (purchase.DiscountAmount > purchase.SubTotal)
-            throw new ArgumentException("Discount cannot exceed the subtotal.");
+        {
+            throw new ArgumentException(
+                "Discount cannot exceed the subtotal.");
+        }
 
-        purchase.VATAmount = decimal.Round(
-            purchase.PurchaseItems.Sum(x => x.VATAmount),
-            3,
-            MidpointRounding.AwayFromZero);
-        purchase.GrandTotal = decimal.Round(
-            purchase.SubTotal - purchase.DiscountAmount + purchase.VATAmount,
-            3,
-            MidpointRounding.AwayFromZero);
+        // Sum VAT already calculated per unit and per line.
+        purchase.VATAmount = RoundMoney(
+            purchase.PurchaseItems.Sum(x => x.VATAmount));
+
+        purchase.GrandTotal = RoundMoney(
+            purchase.SubTotal
+            - purchase.DiscountAmount
+            + purchase.VATAmount);
 
         await _repository.AddAsync(purchase, cancellationToken);
         await _repository.SaveChangesAsync(cancellationToken);
 
-        var saved = await _repository.GetByIdAsync(purchase.PurchaseId, cancellationToken)
-            ?? throw new InvalidOperationException("The purchase was saved but could not be reloaded.");
+        var saved = await _repository.GetByIdAsync(
+            purchase.PurchaseId, cancellationToken)
+            ?? throw new InvalidOperationException(
+                "The purchase was saved but could not be reloaded.");
 
         return Map(saved);
     }
@@ -139,9 +192,17 @@ public sealed class PurchaseService : IPurchaseService
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var purchase = await _repository.ReceiveAsync(id, cancellationToken);
+        var purchase = await _repository.ReceiveAsync(
+            id, cancellationToken);
+
         return purchase is null ? null : Map(purchase);
     }
+
+    private static decimal RoundMoney(decimal amount) =>
+        decimal.Round(
+            amount,
+            3,
+            MidpointRounding.AwayFromZero);
 
     private static string? Clean(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

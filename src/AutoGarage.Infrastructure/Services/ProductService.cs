@@ -16,7 +16,10 @@ public sealed class ProductService : IProductService
     }
 
     public async Task<ProductPagedResponse> GetAllAsync(
-        string? search, Guid? categoryId, int page, int pageSize,
+        string? search,
+        Guid? categoryId,
+        int page,
+        int pageSize,
         bool includeDeleted = false,
         CancellationToken cancellationToken = default)
     {
@@ -37,7 +40,8 @@ public sealed class ProductService : IProductService
     }
 
     public async Task<ProductResponse?> GetByIdAsync(
-        Guid id, CancellationToken cancellationToken = default)
+        Guid id,
+        CancellationToken cancellationToken = default)
     {
         var product = await _repository.GetByIdAsync(id, cancellationToken);
 
@@ -45,7 +49,8 @@ public sealed class ProductService : IProductService
     }
 
     public async Task<ProductResponse> CreateAsync(
-        ProductRequest request, long? userId,
+        ProductRequest request,
+        long? userId,
         CancellationToken cancellationToken = default)
     {
         var code = request.ProductCode.Trim();
@@ -76,6 +81,8 @@ public sealed class ProductService : IProductService
             }
         }
 
+        var now = DateTime.UtcNow;
+
         var product = new Product
         {
             ProductId = Guid.NewGuid(),
@@ -90,14 +97,14 @@ public sealed class ProductService : IProductService
             RestockLevel = request.RestockLevel,
             MinimumStock = request.MinimumStock,
             IsActive = request.IsActive,
-            CreatedAt = DateTime.UtcNow,
+            CreatedAt = now,
             CreatedBy = userId,
             ProductBarcodes = barcodes.Select((value, index) =>
                 new ProductBarcode
                 {
                     Barcode = value,
                     IsPrimary = index == 0,
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = now
                 }).ToList()
         };
 
@@ -111,7 +118,9 @@ public sealed class ProductService : IProductService
     }
 
     public async Task<ProductResponse?> UpdateAsync(
-        Guid id, ProductRequest request, long? userId,
+        Guid id,
+        ProductRequest request,
+        long? userId,
         CancellationToken cancellationToken = default)
     {
         var product = await _repository.GetByIdAsync(id, cancellationToken);
@@ -119,8 +128,10 @@ public sealed class ProductService : IProductService
         if (product is null || product.IsDeleted)
             return null;
 
+        var code = request.ProductCode.Trim();
+
         if (await _repository.ProductCodeExistsAsync(
-                request.ProductCode.Trim(), id, cancellationToken))
+                code, id, cancellationToken))
         {
             throw new InvalidOperationException(
                 "A product with this code already exists.");
@@ -133,9 +144,9 @@ public sealed class ProductService : IProductService
                 "The selected category does not exist or is inactive.");
         }
 
-        var barcodes = NormalizeBarcodes(request.Barcodes);
+        var requestedBarcodes = NormalizeBarcodes(request.Barcodes);
 
-        foreach (var barcode in barcodes)
+        foreach (var barcode in requestedBarcodes)
         {
             if (await _repository.BarcodeExistsAsync(
                     barcode, id, cancellationToken))
@@ -145,7 +156,9 @@ public sealed class ProductService : IProductService
             }
         }
 
-        product.ProductCode = request.ProductCode.Trim();
+        var now = DateTime.UtcNow;
+
+        product.ProductCode = code;
         product.ProductName = request.ProductName.Trim();
         product.PartName = Clean(request.PartName);
         product.CategoryId = request.CategoryId;
@@ -156,29 +169,69 @@ public sealed class ProductService : IProductService
         product.RestockLevel = request.RestockLevel;
         product.MinimumStock = request.MinimumStock;
         product.IsActive = request.IsActive;
-        product.UpdatedAt = DateTime.UtcNow;
+        product.UpdatedAt = now;
         product.UpdatedBy = userId;
 
-        // Replace the barcode collection for this product.
-        product.ProductBarcodes.Clear();
+        // Remove obsolete barcode entities explicitly.
+        var existingBarcodes = product.ProductBarcodes.ToList();
 
-        foreach (var (barcode, index) in barcodes.Select((b, i) => (b, i)))
+        foreach (var existing in existingBarcodes)
         {
-            product.ProductBarcodes.Add(new ProductBarcode
+            var stillRequested = requestedBarcodes.Any(value =>
+                string.Equals(
+                    value,
+                    existing.Barcode,
+                    StringComparison.OrdinalIgnoreCase));
+
+            if (!stillRequested)
             {
-                Barcode = barcode,
-                IsPrimary = index == 0,
-                CreatedAt = DateTime.UtcNow
-            });
+                product.ProductBarcodes.Remove(existing);
+
+                // Explicitly delete the orphan instead of relying on
+                // EF Core relationship severing behavior.
+                await _repository.RemoveBarcodeAsync(
+                    existing, cancellationToken);
+            }
+        }
+
+        // Add only barcode values that do not already exist.
+        foreach (var (barcode, index) in requestedBarcodes.Select(
+                     (value, index) => (value, index)))
+        {
+            var existing = product.ProductBarcodes.FirstOrDefault(b =>
+                string.Equals(
+                    b.Barcode,
+                    barcode,
+                    StringComparison.OrdinalIgnoreCase));
+
+            if (existing is null)
+            {
+                product.ProductBarcodes.Add(new ProductBarcode
+                {
+                    ProductId = product.ProductId,
+                    Barcode = barcode,
+                    IsPrimary = index == 0,
+                    CreatedAt = now
+                });
+            }
+            else
+            {
+                existing.IsPrimary = index == 0;
+            }
         }
 
         await _repository.SaveChangesAsync(cancellationToken);
 
-        return Map(product);
+        // Reload so response navigation properties are consistent.
+        var updated = await _repository.GetByIdAsync(
+            id, cancellationToken);
+
+        return updated is null ? Map(product) : Map(updated);
     }
 
     public async Task<bool> DeleteAsync(
-        Guid id, long? userId,
+        Guid id,
+        long? userId,
         CancellationToken cancellationToken = default)
     {
         var product = await _repository.GetByIdAsync(id, cancellationToken);
@@ -186,11 +239,13 @@ public sealed class ProductService : IProductService
         if (product is null || product.IsDeleted)
             return false;
 
+        var now = DateTime.UtcNow;
+
         product.IsDeleted = true;
         product.IsActive = false;
-        product.DeletedAt = DateTime.UtcNow;
+        product.DeletedAt = now;
         product.DeletedBy = userId;
-        product.UpdatedAt = DateTime.UtcNow;
+        product.UpdatedAt = now;
         product.UpdatedBy = userId;
 
         await _repository.SaveChangesAsync(cancellationToken);
@@ -198,7 +253,8 @@ public sealed class ProductService : IProductService
     }
 
     public async Task<bool> RestoreAsync(
-        Guid id, long? userId,
+        Guid id,
+        long? userId,
         CancellationToken cancellationToken = default)
     {
         var product = await _repository.GetByIdAsync(id, cancellationToken);
@@ -230,11 +286,13 @@ public sealed class ProductService : IProductService
             }
         }
 
+        var now = DateTime.UtcNow;
+
         product.IsDeleted = false;
         product.IsActive = true;
         product.DeletedAt = null;
         product.DeletedBy = null;
-        product.UpdatedAt = DateTime.UtcNow;
+        product.UpdatedAt = now;
         product.UpdatedBy = userId;
 
         await _repository.SaveChangesAsync(cancellationToken);
@@ -250,8 +308,10 @@ public sealed class ProductService : IProductService
             .ToList();
 
         if (barcodes.Any(x => x.Length > 150))
+        {
             throw new InvalidOperationException(
                 "A barcode cannot exceed 150 characters.");
+        }
 
         return barcodes;
     }

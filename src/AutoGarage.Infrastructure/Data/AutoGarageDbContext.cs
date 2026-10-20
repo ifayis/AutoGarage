@@ -1,6 +1,7 @@
 ﻿
 using AutoGarage.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using static Dapper.SqlMapper;
 
 namespace AutoGarage.Infrastructure.Data;
 
@@ -37,7 +38,8 @@ public sealed class AutoGarageDbContext : DbContext
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
     public DbSet<VatSettings> VatSettings => Set<VatSettings>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
-    public DbSet<StoreRoomLocation> StoreRoomLocations => Set<StoreRoomLocation>();
+    public DbSet<StoreRoomLocation> StoreRoomLocations
+        => Set<StoreRoomLocation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -49,17 +51,20 @@ public sealed class AutoGarageDbContext : DbContext
             e.ToTable("Categories", "dbo");
             e.HasKey(x => x.CategoryId).HasName("PK_Categories");
             e.Property(x => x.CategoryId).ValueGeneratedNever();
-            e.Property(x => x.CategoryName).HasMaxLength(150).IsRequired();
+            e.Property(x => x.CategoryName)
+                .HasMaxLength(150)
+                .IsRequired();
             e.Property(x => x.IsActive).HasDefaultValue(true);
+
             e.HasIndex(x => x.CategoryName)
                 .IsUnique()
                 .HasDatabaseName("UQ_Categories_CategoryName");
         });
 
+        // Store rooms
         modelBuilder.Entity<StoreRoom>(e =>
         {
             e.HasKey(x => x.StoreRoomId);
-
             e.Property(x => x.RoomName)
                 .HasMaxLength(150)
                 .IsRequired();
@@ -73,11 +78,9 @@ public sealed class AutoGarageDbContext : DbContext
         modelBuilder.Entity<StoreRoomLocation>(e =>
         {
             e.HasKey(x => x.StoreRoomLocationId);
-
             e.Property(x => x.LocationCode)
                 .HasMaxLength(100)
                 .IsRequired();
-
             e.Property(x => x.RackNumber).HasMaxLength(50);
             e.Property(x => x.ShelfNumber).HasMaxLength(50);
             e.Property(x => x.BinNumber).HasMaxLength(50);
@@ -86,6 +89,7 @@ public sealed class AutoGarageDbContext : DbContext
                 .IsUnique();
         });
 
+        // Product locations
         modelBuilder.Entity<ProductLocation>(e =>
         {
             e.HasKey(x => x.ProductLocationId);
@@ -99,6 +103,13 @@ public sealed class AutoGarageDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(x => x.StoreRoomLocationId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(x => new
+                {
+                    x.ProductId,
+                    x.StoreRoomLocationId
+                })
+                .IsUnique();
         });
 
         // Products
@@ -122,9 +133,9 @@ public sealed class AutoGarageDbContext : DbContext
             e.Property(x => x.CarCompany).HasMaxLength(150);
             e.Property(x => x.Unit).HasMaxLength(50).IsRequired();
             e.Property(x => x.SellingPrice).HasPrecision(18, 3);
-            e.Property(x => x.RestockLevel).HasPrecision(18, 3);
-            e.Property(x => x.MinimumStock).HasPrecision(18, 3);
             e.Property(x => x.IsActive).HasDefaultValue(true);
+
+            // RestockLevel and MinimumStock are int properties.
 
             e.HasIndex(x => x.ProductCode)
                 .IsUnique()
@@ -160,9 +171,7 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasConstraintName("FK_ProductBarcodes_Products");
         });
 
-        // purchase item
-
-        // Purchase
+        // Purchases
         modelBuilder.Entity<Purchase>(e =>
         {
             e.HasKey(x => x.PurchaseId);
@@ -205,7 +214,7 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasForeignKey(x => x.PurchaseItemId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            // Quantity is int; retain precision for monetary values.
             e.Property(x => x.UnitCost).HasPrecision(18, 3);
             e.Property(x => x.VATRate).HasPrecision(9, 4);
             e.Property(x => x.VATAmount).HasPrecision(18, 3);
@@ -233,33 +242,8 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasForeignKey(x => x.InventoryLotId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            e.Property(x => x.OriginalQuantity).HasPrecision(18, 3);
-            e.Property(x => x.RemainingQuantity).HasPrecision(18, 3);
+            // OriginalQuantity and RemainingQuantity are int.
             e.Property(x => x.UnitCost).HasPrecision(18, 3);
-        });
-
-        // Product locations
-        modelBuilder.Entity<ProductLocation>(e =>
-        {
-            e.HasKey(x => x.ProductLocationId);
-            e.Property(x => x.ProductLocationId).ValueGeneratedOnAdd();
-
-            e.HasOne(x => x.Product)
-                .WithMany(x => x.ProductLocations)
-                .HasForeignKey(x => x.ProductId)
-                .OnDelete(DeleteBehavior.Restrict);
-
-            e.HasOne(x => x.StoreRoomLocation)
-                .WithMany()
-                .HasForeignKey(x => x.StoreRoomLocationId)
-                .OnDelete(DeleteBehavior.Restrict);
-
-            e.HasIndex(x => new
-            {
-                x.ProductId,
-                x.StoreRoomLocationId
-            })
-                .IsUnique();
         });
 
         // Sales
@@ -313,7 +297,7 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasForeignKey(x => x.SaleItemId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            // Quantity is int.
             e.Property(x => x.UnitSellingPrice).HasPrecision(18, 3);
             e.Property(x => x.DiscountAmount).HasPrecision(18, 3);
             e.Property(x => x.VATRate).HasPrecision(9, 4);
@@ -348,9 +332,7 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasForeignKey(x => x.ProductId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            e.Property(x => x.QuantityOnHand).HasPrecision(18, 3);
-
-            // One stock balance record per product.
+            // QuantityOnHand is int.
             e.HasIndex(x => x.ProductId).IsUnique();
         });
 
@@ -365,17 +347,19 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasForeignKey(x => x.ProductId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            e.Property(x => x.ReferenceId)
+                .HasColumnType("uniqueidentifier");
+
             e.HasOne(x => x.InventoryLot)
                 .WithMany()
                 .HasForeignKey(x => x.InventoryLotId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            e.Property(x => x.QuantityIn).HasPrecision(18, 3);
-            e.Property(x => x.QuantityOut).HasPrecision(18, 3);
+            // QuantityIn and QuantityOut are int.
             e.Property(x => x.UnitCost).HasPrecision(18, 3);
         });
 
-        // Cost allocations
+        // Sale item FIFO cost allocations
         modelBuilder.Entity<SaleItemCostAllocation>(e =>
         {
             e.HasKey(x => x.SaleItemCostAllocationId);
@@ -392,12 +376,10 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasForeignKey(x => x.InventoryLotId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            // QuantityAllocated is decimal in the supplied entity.
             e.Property(x => x.QuantityAllocated).HasPrecision(18, 3);
             e.Property(x => x.UnitCost).HasPrecision(18, 3);
             e.Property(x => x.TotalCost).HasPrecision(18, 3);
         });
-
-        // SaleItemCostAllocation's inverse navigation
-        // is configured above through SaleItem and InventoryLot.
     }
 }

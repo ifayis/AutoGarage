@@ -158,9 +158,7 @@ public sealed class PurchaseRepository : IPurchaseRepository
                 QuantityOut = 0,
                 UnitCost = effectiveUnitCost,
                 ReferenceType = "Purchase",
-                // ReferenceId is a legacy nullable long; PurchaseId is a Guid.
-                // Keep it null rather than truncating or converting the Guid.
-                ReferenceId = null,
+                ReferenceId = purchase.PurchaseId,
                 MovementDate = now,
                 Notes = purchase.PurchaseNumber,
                 CreatedAt = now

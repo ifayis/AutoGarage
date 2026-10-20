@@ -21,7 +21,7 @@ public class StockMovement
 
     public string? ReferenceType { get; set; }
 
-    public long? ReferenceId { get; set; }
+    public Guid? ReferenceId { get; set; }
 
     public DateTime MovementDate { get; set; }
 

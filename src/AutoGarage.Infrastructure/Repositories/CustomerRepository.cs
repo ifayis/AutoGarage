@@ -23,13 +23,21 @@ public sealed class CustomerRepository : ICustomerRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.Customers.AsNoTracking().AsQueryable();
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
 
+        IQueryable<Customer> query = _context.Customers.AsNoTracking();
+
+        // Hide soft-deleted customers from normal listing requests.
         if (!includeDeleted)
+        {
             query = query.Where(x => !x.IsDeleted);
+        }
 
         if (isActive.HasValue)
+        {
             query = query.Where(x => x.IsActive == isActive.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -59,11 +67,15 @@ public sealed class CustomerRepository : ICustomerRepository
         bool includeDeleted = false,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.Customers.AsNoTracking()
+        // Keep this query tracked so Update, Delete, and Restore
+        // can persist entity changes through SaveChangesAsync().
+        IQueryable<Customer> query = _context.Customers
             .Where(x => x.CustomerId == id);
 
         if (!includeDeleted)
+        {
             query = query.Where(x => !x.IsDeleted);
+        }
 
         return await query.FirstOrDefaultAsync(cancellationToken);
     }
@@ -74,7 +86,8 @@ public sealed class CustomerRepository : ICustomerRepository
     {
         return _context.Customers
             .AsNoTracking()
-            .AnyAsync(x => x.CustomerId == id && !x.IsDeleted,
+            .AnyAsync(
+                x => x.CustomerId == id && !x.IsDeleted,
                 cancellationToken);
     }
 
@@ -86,27 +99,31 @@ public sealed class CustomerRepository : ICustomerRepository
     {
         var normalizedEmail = string.IsNullOrWhiteSpace(email)
             ? null
-            : email.Trim().ToUpper();
+            : email.Trim().ToUpperInvariant();
 
         var normalizedMobile = string.IsNullOrWhiteSpace(mobileNumber)
             ? null
             : mobileNumber.Trim();
 
-        var query = _context.Customers
+        IQueryable<Customer> query = _context.Customers
             .AsNoTracking()
             .Where(x => !x.IsDeleted);
 
         if (excludeCustomerId.HasValue)
-            query = query.Where(x => x.CustomerId != excludeCustomerId.Value);
+        {
+            query = query.Where(
+                x => x.CustomerId != excludeCustomerId.Value);
+        }
 
-        return query.AnyAsync(x =>
-            (normalizedEmail != null &&
-             x.Email != null &&
-             x.Email.ToUpper() == normalizedEmail)
-            ||
-            (normalizedMobile != null &&
-             x.MobileNumber != null &&
-             x.MobileNumber == normalizedMobile),
+        return query.AnyAsync(
+            x =>
+                (normalizedEmail != null &&
+                 x.Email != null &&
+                 x.Email.ToUpper() == normalizedEmail)
+                ||
+                (normalizedMobile != null &&
+                 x.MobileNumber != null &&
+                 x.MobileNumber == normalizedMobile),
             cancellationToken);
     }
 

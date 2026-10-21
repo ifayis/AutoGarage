@@ -27,8 +27,12 @@ public sealed class CustomerService : ICustomerService
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var result = await _repository.GetAllAsync(
-            search, includeDeleted, isActive,
-            page, pageSize, cancellationToken);
+            search,
+            includeDeleted,
+            isActive,
+            page,
+            pageSize,
+            cancellationToken);
 
         return new CustomerPagedResponse
         {
@@ -44,7 +48,9 @@ public sealed class CustomerService : ICustomerService
         CancellationToken cancellationToken = default)
     {
         var customer = await _repository.GetByIdAsync(
-            id, cancellationToken: cancellationToken);
+            id,
+            includeDeleted: false,
+            cancellationToken: cancellationToken);
 
         return customer is null ? null : Map(customer);
     }
@@ -64,7 +70,8 @@ public sealed class CustomerService : ICustomerService
             request.Notes);
 
         if (await _repository.DuplicateExistsAsync(
-                values.Email, values.MobileNumber,
+                values.Email,
+                values.MobileNumber,
                 cancellationToken: cancellationToken))
         {
             throw new ArgumentException(
@@ -103,7 +110,9 @@ public sealed class CustomerService : ICustomerService
         ArgumentNullException.ThrowIfNull(request);
 
         var customer = await _repository.GetByIdAsync(
-            id, includeDeleted: false, cancellationToken);
+            id,
+            includeDeleted: false,
+            cancellationToken: cancellationToken);
 
         if (customer is null)
             return null;
@@ -117,7 +126,10 @@ public sealed class CustomerService : ICustomerService
             request.Notes);
 
         if (await _repository.DuplicateExistsAsync(
-                values.Email, values.MobileNumber, id, cancellationToken))
+                values.Email,
+                values.MobileNumber,
+                id,
+                cancellationToken))
         {
             throw new ArgumentException(
                 "Another customer with this email or mobile number already exists.");
@@ -142,7 +154,9 @@ public sealed class CustomerService : ICustomerService
         CancellationToken cancellationToken = default)
     {
         var customer = await _repository.GetByIdAsync(
-            id, includeDeleted: false, cancellationToken);
+            id,
+            includeDeleted: false,
+            cancellationToken: cancellationToken);
 
         if (customer is null)
             return false;
@@ -153,6 +167,7 @@ public sealed class CustomerService : ICustomerService
         customer.UpdatedAt = DateTime.Now;
 
         await _repository.SaveChangesAsync(cancellationToken);
+
         return true;
     }
 
@@ -161,17 +176,21 @@ public sealed class CustomerService : ICustomerService
         CancellationToken cancellationToken = default)
     {
         var customer = await _repository.GetByIdAsync(
-            id, includeDeleted: true, cancellationToken);
+            id,
+            includeDeleted: true,
+            cancellationToken: cancellationToken);
 
         if (customer is null || !customer.IsDeleted)
             return false;
 
         if (await _repository.DuplicateExistsAsync(
-                customer.Email, customer.MobileNumber,
-                id, cancellationToken))
+                customer.Email,
+                customer.MobileNumber,
+                id,
+                cancellationToken))
         {
             throw new ArgumentException(
-                "This customer cannot be restored because another active customer uses the same email or mobile number.");
+                "This customer cannot be restored because another customer uses the same email or mobile number.");
         }
 
         customer.IsDeleted = false;
@@ -180,6 +199,7 @@ public sealed class CustomerService : ICustomerService
         customer.UpdatedAt = DateTime.Now;
 
         await _repository.SaveChangesAsync(cancellationToken);
+
         return true;
     }
 
@@ -221,15 +241,18 @@ public sealed class CustomerService : ICustomerService
                 var parsed = new MailAddress(email);
 
                 if (!string.Equals(
-                    parsed.Address, email,
-                    StringComparison.OrdinalIgnoreCase))
+                        parsed.Address,
+                        email,
+                        StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new ArgumentException("Enter a valid email address.");
+                    throw new ArgumentException(
+                        "Enter a valid email address.");
                 }
             }
             catch (FormatException)
             {
-                throw new ArgumentException("Enter a valid email address.");
+                throw new ArgumentException(
+                    "Enter a valid email address.");
             }
         }
 
@@ -245,12 +268,20 @@ public sealed class CustomerService : ICustomerService
         if (notes is not null && notes.Length > 1000)
             throw new ArgumentException("Notes are too long.");
 
-        return (name, email, mobileNumber, address, vatin, notes);
+        return (
+            name,
+            email,
+            mobileNumber,
+            address,
+            vatin,
+            notes);
     }
 
     private static string? NormalizeOptional(string? value)
     {
-        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        return string.IsNullOrWhiteSpace(value)
+            ? null
+            : value.Trim();
     }
 
     private static CustomerResponse Map(Customer customer)

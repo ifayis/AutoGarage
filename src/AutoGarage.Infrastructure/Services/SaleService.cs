@@ -1,4 +1,5 @@
 ﻿
+using AutoGarage.Application.Features.Sales;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Entities;
@@ -7,6 +8,8 @@ namespace AutoGarage.Application.Features.Sales;
 
 public sealed class SaleService : ISaleService
 {
+    private const decimal DefaultVatRate = 5m;
+
     private readonly ISaleRepository _repository;
 
     public SaleService(ISaleRepository repository)
@@ -50,11 +53,15 @@ public sealed class SaleService : ISaleService
         Guid id,
         CancellationToken cancellationToken = default)
     {
+        if (id == Guid.Empty)
+            throw new ArgumentException("Sale ID cannot be empty.");
+
         var sale = await _repository.GetByIdAsync(id, cancellationToken);
+
         return sale is null ? null : Map(sale);
     }
 
-    public async Task<SaleResponse> CreateDraftAsync(
+    public async Task<SaleResponse> CreateAsync(
         SaleCreateRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -64,36 +71,34 @@ public sealed class SaleService : ISaleService
             throw new ArgumentException("Add at least one item to the sale.");
 
         if (request.Items.Any(x => x.ProductId == Guid.Empty))
-            throw new ArgumentException("Every item must have a valid product.");
+            throw new ArgumentException(
+                "Every sale item must have a valid product ID.");
+
+        if (request.Items.Any(x => x.Quantity <= 0))
+            throw new ArgumentException(
+                "Quantity must be greater than zero.");
 
         if (request.Items.GroupBy(x => x.ProductId).Any(g => g.Count() > 1))
             throw new ArgumentException(
                 "A product can only appear once in a sale. Combine its quantity.");
 
-        if (request.Items.Any(x => x.Quantity <= 0))
-            throw new ArgumentException("Quantity must be greater than zero.");
-
-        if (request.Items.Any(x =>
-                x.UnitSellingPrice < 0 ||
-                x.DiscountAmount < 0 ||
-                x.DiscountAmount > x.UnitSellingPrice * x.Quantity))
-        {
+        if (request.DiscountAmount < 0m)
             throw new ArgumentException(
-                "Check the selling price and item discount.");
-        }
+                "Invoice discount cannot be negative.");
 
-        if (request.Items.Any(x => x.VATRate < 0 || x.VATRate > 100))
-            throw new ArgumentException("VAT rate must be between 0 and 100.");
-
-        if (request.DiscountAmount < 0 || request.LabourCharge < 0)
+        if (request.LabourCharge < 0m)
             throw new ArgumentException(
-                "Sale discount and labour charge cannot be negative.");
+                "Labour charge cannot be negative.");
 
         if (request.SaleDate.HasValue &&
             request.SaleDate.Value > DateTime.Now.AddMinutes(5))
         {
-            throw new ArgumentException("Sale date cannot be in the future.");
+            throw new ArgumentException(
+                "Sale date cannot be in the future.");
         }
+
+        if (request.Notes?.Length > 1000)
+            throw new ArgumentException("Notes cannot exceed 1000 characters.");
 
         if (request.CustomerId.HasValue)
         {
@@ -101,131 +106,143 @@ public sealed class SaleService : ISaleService
                 !await _repository.CustomerExistsAsync(
                     request.CustomerId.Value, cancellationToken))
             {
-                throw new ArgumentException("The selected customer was not found.");
+                throw new ArgumentException(
+                    "The selected customer was not found or is inactive.");
             }
         }
 
-        var productIds = request.Items.Select(x => x.ProductId).ToArray();
+        var productIds = request.Items
+            .Select(x => x.ProductId)
+            .ToArray();
 
         var products = await _repository.GetActiveProductsByIdsAsync(
             productIds, cancellationToken);
 
         if (products.Count != productIds.Length)
+        {
             throw new ArgumentException(
                 "One or more products do not exist or are inactive.");
+        }
+
+        var now = DateTime.Now;
 
         var sale = new Sale
         {
             SaleId = Guid.NewGuid(),
-            InvoiceNumber = $"INV-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid():N}"[..23]
-                .ToUpperInvariant(),
+            InvoiceNumber = GenerateInvoiceNumber(),
             CustomerId = request.CustomerId,
-            SaleDate = request.SaleDate ?? DateTime.Now,
+            SaleDate = request.SaleDate ?? now,
             CurrencyCode = "OMR",
             DiscountAmount = RoundMoney(request.DiscountAmount),
             LabourCharge = RoundMoney(request.LabourCharge),
-            Notes = request.Notes?.Trim(),
-            Status = "Draft",
-            CreatedAt = DateTime.Now,
-            UpdatedAt = DateTime.Now
+            Notes = string.IsNullOrWhiteSpace(request.Notes)
+                ? null
+                : request.Notes.Trim(),
+            Status = "Completed",
+            CreatedAt = now,
+            UpdatedAt = now,
+            IsDeleted = false
         };
 
-        foreach (var item in request.Items)
+        foreach (var requestedItem in request.Items)
         {
-            var product = products[item.ProductId];
+            var product = products[requestedItem.ProductId];
 
-            var vatRate = product.VATApplicable ? item.VATRate : 0m;
-            var itemDiscount = RoundMoney(item.DiscountAmount);
-            var taxableAmount = RoundMoney(
-                item.UnitSellingPrice * item.Quantity - itemDiscount);
+            if (product.SellingPrice < 0m)
+            {
+                throw new InvalidOperationException(
+                    $"Product '{product.ProductName}' has an invalid selling price.");
+            }
 
-            var vatAmount = RoundMoney(taxableAmount * vatRate / 100m);
+            var unitPrice = RoundMoney(product.SellingPrice);
+            var vatRate = product.VATApplicable ? DefaultVatRate : 0m;
 
             sale.SaleItems.Add(new SaleItem
             {
                 SaleItemId = Guid.NewGuid(),
-                ProductId = item.ProductId,
-                Quantity = item.Quantity,
-                UnitSellingPrice = RoundMoney(item.UnitSellingPrice),
-                DiscountAmount = itemDiscount,
+                SaleId = sale.SaleId,
+                ProductId = product.ProductId,
+                Quantity = requestedItem.Quantity,
+                UnitSellingPrice = unitPrice,
+                DiscountAmount = 0m,
                 VATRate = vatRate,
-                VATAmount = vatAmount,
-                LineTotal = RoundMoney(taxableAmount + vatAmount),
+                VATAmount = 0m,
+                LineTotal = 0m,
                 CostOfGoodsSold = 0m,
                 GrossProfit = 0m,
-                CreatedAt = DateTime.Now
+                CreatedAt = now
             });
         }
 
         sale.SubTotal = RoundMoney(
             sale.SaleItems.Sum(x => x.UnitSellingPrice * x.Quantity));
 
-        var itemDiscountTotal = sale.SaleItems.Sum(x => x.DiscountAmount);
-        var totalDiscount = RoundMoney(itemDiscountTotal + sale.DiscountAmount);
-
-        if (totalDiscount > sale.SubTotal)
+        if (sale.DiscountAmount > sale.SubTotal)
+        {
             throw new ArgumentException(
-                "Total discounts cannot exceed the sale subtotal.");
+                "Invoice discount cannot exceed the subtotal.");
+        }
 
-        // VAT is recalculated after distributing the overall sale discount
-        // proportionally across the item taxable amounts.
-        var remainingSaleDiscount = sale.DiscountAmount;
-        var eligibleSubtotal = sale.SubTotal - itemDiscountTotal;
+        // Allocate the invoice discount proportionally across the items.
+        // This also makes VAT calculations use the discounted taxable amount.
+        var eligibleSubtotal = sale.SubTotal;
+        var remainingDiscount = sale.DiscountAmount;
 
         for (var i = 0; i < sale.SaleItems.Count; i++)
         {
             var item = sale.SaleItems.ElementAt(i);
-            var beforeSaleDiscount = item.UnitSellingPrice * item.Quantity
-                                     - item.DiscountAmount;
+            var itemSubtotal = RoundMoney(
+                item.UnitSellingPrice * item.Quantity);
 
             var allocatedDiscount = i == sale.SaleItems.Count - 1
-                ? remainingSaleDiscount
+                ? remainingDiscount
                 : eligibleSubtotal <= 0m
                     ? 0m
                     : RoundMoney(
-                        sale.DiscountAmount * beforeSaleDiscount / eligibleSubtotal);
+                        sale.DiscountAmount * itemSubtotal / eligibleSubtotal);
 
             allocatedDiscount = Math.Clamp(
-                allocatedDiscount, 0m, Math.Max(0m, remainingSaleDiscount));
+                allocatedDiscount, 0m, Math.Max(0m, remainingDiscount));
 
-            remainingSaleDiscount = RoundMoney(
-                remainingSaleDiscount - allocatedDiscount);
+            remainingDiscount = RoundMoney(
+                remainingDiscount - allocatedDiscount);
+
+            item.DiscountAmount = allocatedDiscount;
 
             var taxableAmount = RoundMoney(
-                beforeSaleDiscount - allocatedDiscount);
+                itemSubtotal - allocatedDiscount);
 
+            // Match the existing convention: VAT is rounded to 3 decimal
+            // places at the line level, using the Oman Rial precision.
             item.VATAmount = RoundMoney(
                 taxableAmount * item.VATRate / 100m);
 
-            item.LineTotal = RoundMoney(taxableAmount + item.VATAmount);
+            item.LineTotal = RoundMoney(
+                taxableAmount + item.VATAmount);
         }
 
-        sale.VATAmount = RoundMoney(sale.SaleItems.Sum(x => x.VATAmount));
+        sale.VATAmount = RoundMoney(
+            sale.SaleItems.Sum(x => x.VATAmount));
 
         sale.GrandTotal = RoundMoney(
             sale.SubTotal
-            - totalDiscount
+            - sale.DiscountAmount
             + sale.LabourCharge
             + sale.VATAmount);
 
         if (sale.GrandTotal < 0m)
             throw new ArgumentException("Sale total cannot be negative.");
 
-        await _repository.AddAsync(sale, cancellationToken);
-        await _repository.SaveChangesAsync(cancellationToken);
+        var created = await _repository.CreateAndCompleteAsync(
+            sale, cancellationToken);
 
-        var created = await _repository.GetByIdAsync(
-            sale.SaleId, cancellationToken);
+        if (created is null)
+        {
+            throw new InvalidOperationException(
+                "The sale could not be created.");
+        }
 
-        return Map(created ?? sale);
-    }
-
-    public async Task<SaleResponse?> CompleteAsync(
-        Guid id,
-        CancellationToken cancellationToken = default)
-    {
-        var sale = await _repository.CompleteAsync(id, cancellationToken);
-        return sale is null ? null : Map(sale);
+        return Map(created);
     }
 
     public async Task<SaleResponse?> AddPaymentAsync(
@@ -235,8 +252,12 @@ public sealed class SaleService : ISaleService
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (id == Guid.Empty)
+            throw new ArgumentException("Sale ID cannot be empty.");
+
         if (request.Amount <= 0m)
-            throw new ArgumentException("Payment amount must be greater than zero.");
+            throw new ArgumentException(
+                "Payment amount must be greater than zero.");
 
         var method = request.PaymentMethod?.Trim();
 
@@ -246,14 +267,21 @@ public sealed class SaleService : ISaleService
         if (request.PaymentReference?.Length > 150)
             throw new ArgumentException("Payment reference is too long.");
 
+        if (request.Notes?.Length > 1000)
+            throw new ArgumentException("Payment notes are too long.");
+
         var payment = new SalePayment
         {
             SalePaymentId = Guid.NewGuid(),
             SaleId = id,
             PaymentMethod = method,
             Amount = RoundMoney(request.Amount),
-            PaymentReference = request.PaymentReference?.Trim(),
-            Notes = request.Notes?.Trim(),
+            PaymentReference = string.IsNullOrWhiteSpace(request.PaymentReference)
+                ? null
+                : request.PaymentReference.Trim(),
+            Notes = string.IsNullOrWhiteSpace(request.Notes)
+                ? null
+                : request.Notes.Trim(),
             PaidAt = DateTime.Now,
             CreatedAt = DateTime.Now
         };
@@ -262,6 +290,14 @@ public sealed class SaleService : ISaleService
             id, payment, cancellationToken);
 
         return sale is null ? null : Map(sale);
+    }
+
+    private static string GenerateInvoiceNumber()
+    {
+        // Unique enough for the current implementation; a database-backed
+        // number sequence is preferable when concurrent billing is common.
+        return $"INV-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid():N}"
+            [..23].ToUpperInvariant();
     }
 
     private static decimal RoundMoney(decimal amount) =>

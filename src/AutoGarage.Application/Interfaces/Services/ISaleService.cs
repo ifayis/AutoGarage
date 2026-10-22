@@ -18,12 +18,8 @@ public interface ISaleService
         Guid id,
         CancellationToken cancellationToken = default);
 
-    Task<SaleResponse> CreateDraftAsync(
+    Task<SaleResponse> CreateAsync(
         SaleCreateRequest request,
-        CancellationToken cancellationToken = default);
-
-    Task<SaleResponse?> CompleteAsync(
-        Guid id,
         CancellationToken cancellationToken = default);
 
     Task<SaleResponse?> AddPaymentAsync(

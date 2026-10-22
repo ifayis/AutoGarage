@@ -1,5 +1,6 @@
 using AutoGarage.Application.Features.Customers;
 using AutoGarage.Application.Features.Sales;
+using AutoGarage.Application.Features.StockMovements;
 using AutoGarage.Application.Interfaces.Data;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Security;
@@ -74,6 +75,8 @@ builder.Services.AddScoped<ISaleRepository, SaleRepository>();
 builder.Services.AddScoped<ISaleService, SaleService>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
+builder.Services.AddScoped<IStockMovementRepository, StockMovementRepository>();
+builder.Services.AddScoped<IStockMovementService, StockMovementService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

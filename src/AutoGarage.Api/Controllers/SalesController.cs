@@ -47,21 +47,22 @@ public sealed class SalesController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var result = await _saleService.GetByIdAsync(id, cancellationToken);
+        var result = await _saleService.GetByIdAsync(
+            id, cancellationToken);
 
         return result is null
             ? NotFound(new { message = "Sale not found." })
             : Ok(result);
     }
 
-    [HttpPost("draft")]
-    public async Task<IActionResult> CreateDraft(
+    [HttpPost]
+    public async Task<IActionResult> Create(
         [FromBody] SaleCreateRequest request,
         CancellationToken cancellationToken)
     {
         try
         {
-            var result = await _saleService.CreateDraftAsync(
+            var result = await _saleService.CreateAsync(
                 request, cancellationToken);
 
             return CreatedAtAction(
@@ -72,22 +73,6 @@ public sealed class SalesController : ControllerBase
         catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
-        }
-    }
-
-    [HttpPost("{id:guid}/complete")]
-    public async Task<IActionResult> Complete(
-        Guid id,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var result = await _saleService.CompleteAsync(
-                id, cancellationToken);
-
-            return result is null
-                ? NotFound(new { message = "Sale not found." })
-                : Ok(result);
         }
         catch (InvalidOperationException ex)
         {

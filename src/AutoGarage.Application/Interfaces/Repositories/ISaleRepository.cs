@@ -26,15 +26,8 @@ public interface ISaleRepository
         Guid customerId,
         CancellationToken cancellationToken = default);
 
-    Task AddAsync(
+    Task<Sale?> CreateAndCompleteAsync(
         Sale sale,
-        CancellationToken cancellationToken = default);
-
-    Task SaveChangesAsync(
-        CancellationToken cancellationToken = default);
-
-    Task<Sale?> CompleteAsync(
-        Guid saleId,
         CancellationToken cancellationToken = default);
 
     Task<Sale?> AddPaymentAsync(

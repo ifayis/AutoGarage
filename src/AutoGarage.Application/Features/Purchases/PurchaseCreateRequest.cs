@@ -10,9 +10,6 @@ public sealed class PurchaseCreateRequest
     [Required]
     public DateTime PurchaseDate { get; set; } = DateTime.UtcNow;
 
-    [StringLength(100)]
-    public string? SupplierInvoiceNo { get; set; }
-
     [Range(typeof(decimal), "0", "100")]
     public decimal DiscountAmount { get; set; }
 

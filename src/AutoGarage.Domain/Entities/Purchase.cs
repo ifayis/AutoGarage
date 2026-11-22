@@ -12,8 +12,6 @@ public class Purchase
 
     public DateTime PurchaseDate { get; set; }
 
-    public string? SupplierInvoiceNo { get; set; }
-
     public string CurrencyCode { get; set; } = "OMR";
 
     public decimal SubTotal { get; set; }

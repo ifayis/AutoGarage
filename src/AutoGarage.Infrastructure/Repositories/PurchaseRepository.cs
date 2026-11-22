@@ -38,8 +38,6 @@ public sealed class PurchaseRepository : IPurchaseRepository
 
             query = query.Where(x =>
                 x.PurchaseNumber.Contains(term) ||
-                (x.SupplierInvoiceNo != null &&
-                 x.SupplierInvoiceNo.Contains(term)) ||
                 (x.Notes != null && x.Notes.Contains(term)) ||
                 (x.Supplier != null &&
                  x.Supplier.CompanyName.Contains(term)));

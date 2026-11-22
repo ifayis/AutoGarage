@@ -7,7 +7,6 @@ public sealed class PurchaseResponse
     public Guid SupplierId { get; set; }
     public string SupplierName { get; set; } = string.Empty;
     public DateTime PurchaseDate { get; set; }
-    public string? SupplierInvoiceNo { get; set; }
     public string CurrencyCode { get; set; } = "OMR";
     public decimal SubTotal { get; set; }
     public decimal DiscountAmount { get; set; }

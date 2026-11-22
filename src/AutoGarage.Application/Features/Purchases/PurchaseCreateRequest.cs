@@ -30,9 +30,9 @@ public sealed class PurchaseItemCreateRequest
 
     public int Quantity { get; set; }
 
-    [Range(typeof(decimal), "0", "100")]
+    [Range(typeof(decimal), "0", "9999")]
     public decimal UnitCost { get; set; }
 
-    [Range(typeof(decimal), "0", "100")]
+    [Range(typeof(decimal), "0", "9999")]
     public decimal VATRate { get; set; } = 5m;
 }

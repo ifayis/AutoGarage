@@ -238,6 +238,152 @@ public sealed class PurchaseService : IPurchaseService
         };
     }
 
+    public async Task<PurchaseResponse?> UpdateAsync(
+    Guid id,
+    PurchaseUpdateRequest request,
+    CancellationToken cancellationToken = default)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("Invalid purchase ID.");
+
+        if (request is null)
+            throw new ArgumentException("Purchase request is required.");
+
+        if (request.SupplierId == Guid.Empty)
+            throw new ArgumentException("Supplier is required.");
+
+        if (request.PurchaseDate == default ||
+            request.PurchaseDate > DateTime.UtcNow)
+            throw new ArgumentException("Invalid purchase date.");
+
+        if (request.Items is null || request.Items.Count == 0)
+            throw new ArgumentException("At least one purchase item is required.");
+
+        if (request.DiscountAmount < 0)
+            throw new ArgumentException("Discount cannot be negative.");
+
+        if (request.Items.Any(x => x is null))
+            throw new ArgumentException("Invalid purchase item.");
+
+        if (request.Items.Any(x => x.ProductId == Guid.Empty))
+            throw new ArgumentException("Invalid product ID.");
+
+        if (request.Items.Any(x => x.Quantity <= 0))
+            throw new ArgumentException("Quantity must be greater than zero.");
+
+        if (request.Items.Any(x => x.UnitCost < 0))
+            throw new ArgumentException("Unit cost cannot be negative.");
+
+        if (request.Items.Any(x => x.VATRate < 0 || x.VATRate > 100))
+            throw new ArgumentException("VAT rate must be between 0 and 100.");
+
+        if (request.Items.Select(x => x.ProductId).Distinct().Count()
+            != request.Items.Count)
+            throw new ArgumentException("Duplicate products are not allowed.");
+
+        var supplier = await _repository.GetActiveSupplierAsync(
+            request.SupplierId,
+            cancellationToken);
+
+        if (supplier is null)
+            throw new ArgumentException("Supplier does not exist or is inactive.");
+
+        var productIds = request.Items
+            .Select(x => x.ProductId)
+            .ToArray();
+
+        var products = await _repository.GetActiveProductsByIdsAsync(
+            productIds,
+            cancellationToken);
+
+        if (products.Count != productIds.Length)
+            throw new ArgumentException("One or more products do not exist or are inactive.");
+
+        var subTotal = request.Items.Sum(x => x.Quantity * x.UnitCost);
+
+        if (request.DiscountAmount > subTotal)
+            throw new ArgumentException("Discount cannot exceed subtotal.");
+
+        var updatedItems = new List<PurchaseItem>();
+        decimal vatTotal = 0;
+
+        foreach (var item in request.Items)
+        {
+            var product = products[item.ProductId];
+
+            var lineSubTotal = item.Quantity * item.UnitCost;
+
+            var discountShare = subTotal == 0
+                ? 0
+                : RoundMoney(
+                    request.DiscountAmount * lineSubTotal / subTotal);
+
+            var taxableAmount = lineSubTotal - discountShare;
+
+            var vatAmount = product.VATApplicable
+                ? RoundMoney(taxableAmount * item.VATRate / 100)
+                : 0;
+
+            vatTotal += vatAmount;
+
+            updatedItems.Add(new PurchaseItem
+            {
+                PurchaseItemId = Guid.NewGuid(),
+                ProductId = item.ProductId,
+                Quantity = item.Quantity,
+                UnitCost = item.UnitCost,
+                VATRate = item.VATRate,
+                VATAmount = vatAmount,
+                LineTotal = RoundMoney(taxableAmount + vatAmount),
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        var updatedPurchase = new Purchase
+        {
+            PurchaseId = id,
+            SupplierId = request.SupplierId,
+            PurchaseDate = request.PurchaseDate,
+            CurrencyCode = "OMR",
+            SubTotal = RoundMoney(subTotal),
+            DiscountAmount = RoundMoney(request.DiscountAmount),
+            VATAmount = RoundMoney(vatTotal),
+            GrandTotal = RoundMoney(
+                subTotal - request.DiscountAmount + vatTotal),
+            Notes = Clean(request.Notes),
+            Status = "Received",
+            UpdatedAt = DateTime.UtcNow,
+            PurchaseItems = updatedItems
+        };
+
+        var purchase = await _repository.UpdateAsync(
+            id,
+            updatedPurchase,
+            cancellationToken);
+
+        return purchase is null ? null : Map(purchase);
+    }
+
+    public async Task<bool> DeleteAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("Invalid purchase ID.");
+
+        return await _repository.DeleteAsync(id, cancellationToken);
+    }
+
+    public async Task<bool> RestoreAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("Invalid purchase ID.");
+
+        return await _repository.RestoreAsync(id, cancellationToken);
+    }
+
     private static decimal RoundMoney(decimal amount)
     {
         return decimal.Round(

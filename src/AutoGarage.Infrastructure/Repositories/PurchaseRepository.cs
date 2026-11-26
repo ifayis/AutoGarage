@@ -124,6 +124,405 @@ public sealed class PurchaseRepository : IPurchaseRepository
                 cancellationToken);
     }
 
+    public async Task<Purchase?> UpdateAsync(
+        Guid id,
+        Purchase updatedPurchase,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(updatedPurchase);
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable,
+            cancellationToken);
+
+        try
+        {
+            var purchase = await _db.Purchases
+                .Include(x => x.PurchaseItems)
+                    .ThenInclude(x => x.InventoryLots)
+                .FirstOrDefaultAsync(
+                    x => x.PurchaseId == id && !x.IsDeleted,
+                    cancellationToken);
+
+            if (purchase is null)
+                return null;
+
+            if (purchase.Status != "Received")
+                throw new InvalidOperationException(
+                    "Only received purchases can be updated.");
+
+            var supplierExists = await _db.Suppliers.AnyAsync(
+                x => x.SupplierId == updatedPurchase.SupplierId
+                     && x.IsActive && !x.IsDeleted,
+                cancellationToken);
+
+            if (!supplierExists)
+                throw new InvalidOperationException(
+                    "The selected supplier is inactive or unavailable.");
+
+            var oldItems = purchase.PurchaseItems
+                .OrderBy(x => x.ProductId)
+                .ToList();
+
+            var newItems = updatedPurchase.PurchaseItems
+                .OrderBy(x => x.ProductId)
+                .ToList();
+
+            if (oldItems.Count != newItems.Count ||
+                !oldItems.Select(x => x.ProductId)
+                    .SequenceEqual(newItems.Select(x => x.ProductId)))
+            {
+                throw new InvalidOperationException(
+                    "Updating purchase product lines is not supported. " +
+                    "The existing products must remain unchanged.");
+            }
+
+            var allLots = oldItems.SelectMany(x => x.InventoryLots).ToList();
+
+            if (allLots.Count != oldItems.Count ||
+                allLots.Any(x => x.RemainingQuantity != x.OriginalQuantity))
+            {
+                throw new InvalidOperationException(
+                    "This purchase cannot be updated because its inventory " +
+                    "has already been consumed or its lots are inconsistent.");
+            }
+
+            var lotIds = allLots.Select(x => x.InventoryLotId).ToArray();
+
+            var hasAllocations = await _db.SaleItemCostAllocations
+                .AnyAsync(
+                    x => lotIds.Contains(x.InventoryLotId),
+                    cancellationToken);
+
+            if (hasAllocations)
+                throw new InvalidOperationException(
+                    "This purchase cannot be updated because its inventory " +
+                    "has been allocated to a sale.");
+
+            var now = DateTime.UtcNow;
+
+            // Update purchase header. Keep PurchaseNumber and CreatedAt unchanged.
+            purchase.SupplierId = updatedPurchase.SupplierId;
+            purchase.PurchaseDate = updatedPurchase.PurchaseDate;
+            purchase.SubTotal = updatedPurchase.SubTotal;
+            purchase.DiscountAmount = updatedPurchase.DiscountAmount;
+            purchase.VATAmount = updatedPurchase.VATAmount;
+            purchase.GrandTotal = updatedPurchase.GrandTotal;
+            purchase.Notes = updatedPurchase.Notes;
+            purchase.UpdatedAt = now;
+
+            foreach (var oldItem in oldItems)
+            {
+                var newItem = newItems.Single(
+                    x => x.ProductId == oldItem.ProductId);
+
+                var oldQuantity = oldItem.Quantity;
+                var newQuantity = newItem.Quantity;
+                var quantityDifference = newQuantity - oldQuantity;
+
+                var lot = oldItem.InventoryLots.Single();
+
+                var lineAmount = newItem.UnitCost * newItem.Quantity;
+                var discountShare = updatedPurchase.SubTotal <= 0m
+                    ? 0m
+                    : decimal.Round(
+                        updatedPurchase.DiscountAmount *
+                        lineAmount / updatedPurchase.SubTotal,
+                        3,
+                        MidpointRounding.AwayFromZero);
+
+                var effectiveUnitCost = decimal.Round(
+                    (lineAmount - discountShare) / newItem.Quantity,
+                    3,
+                    MidpointRounding.AwayFromZero);
+
+                if (effectiveUnitCost < 0m)
+                    throw new InvalidOperationException(
+                        "Effective unit cost cannot be negative.");
+
+                oldItem.Quantity = newItem.Quantity;
+                oldItem.UnitCost = newItem.UnitCost;
+                oldItem.VATRate = newItem.VATRate;
+                oldItem.VATAmount = newItem.VATAmount;
+                oldItem.LineTotal = newItem.LineTotal;
+
+                lot.OriginalQuantity = newQuantity;
+                lot.RemainingQuantity = newQuantity;
+                lot.UnitCost = effectiveUnitCost;
+                lot.IsExhausted = false;
+
+                if (quantityDifference != 0)
+                {
+                    var balance = await _db.StockBalances
+                        .FirstOrDefaultAsync(
+                            x => x.ProductId == oldItem.ProductId,
+                            cancellationToken);
+
+                    if (balance is null ||
+                        balance.QuantityOnHand + quantityDifference < 0)
+                    {
+                        throw new InvalidOperationException(
+                            $"Stock balance cannot be adjusted for product " +
+                            $"{oldItem.ProductId}.");
+                    }
+
+                    balance.QuantityOnHand += quantityDifference;
+                    balance.LastMovementAt = now;
+                    balance.UpdatedAt = now;
+                }
+
+                _db.StockMovements.Add(new StockMovement
+                {
+                    StockMovementId = Guid.NewGuid(),
+                    ProductId = oldItem.ProductId,
+                    InventoryLotId = lot.InventoryLotId,
+                    MovementType = "PurchaseAdjustment",
+                    QuantityIn = Math.Max(quantityDifference, 0),
+                    QuantityOut = Math.Max(-quantityDifference, 0),
+                    UnitCost = effectiveUnitCost,
+                    ReferenceType = "Purchase",
+                    ReferenceId = purchase.PurchaseId,
+                    MovementDate = now,
+                    Notes = $"Updated purchase {purchase.PurchaseNumber}",
+                    CreatedAt = now
+                });
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return await _db.Purchases
+                .AsNoTracking()
+                .Include(x => x.Supplier)
+                .Include(x => x.PurchaseItems)
+                    .ThenInclude(x => x.Product)
+                .FirstOrDefaultAsync(
+                    x => x.PurchaseId == id,
+                    cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task<bool> DeleteAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable,
+            cancellationToken);
+
+        try
+        {
+            var purchase = await _db.Purchases
+                .Include(x => x.PurchaseItems)
+                    .ThenInclude(x => x.InventoryLots)
+                .FirstOrDefaultAsync(
+                    x => x.PurchaseId == id && !x.IsDeleted,
+                    cancellationToken);
+
+            if (purchase is null)
+                return false;
+
+            var lots = purchase.PurchaseItems
+                .SelectMany(x => x.InventoryLots)
+                .ToList();
+
+            if (lots.Count != purchase.PurchaseItems.Count ||
+                lots.Any(x => x.RemainingQuantity != x.OriginalQuantity))
+            {
+                throw new InvalidOperationException(
+                    "This purchase cannot be deleted because some of its " +
+                    "inventory has already been consumed or its lots are inconsistent.");
+            }
+
+            var lotIds = lots.Select(x => x.InventoryLotId).ToArray();
+
+            var hasAllocations = await _db.SaleItemCostAllocations
+                .AnyAsync(
+                    x => lotIds.Contains(x.InventoryLotId),
+                    cancellationToken);
+
+            if (hasAllocations)
+                throw new InvalidOperationException(
+                    "This purchase cannot be deleted because its inventory " +
+                    "has been allocated to a sale.");
+
+            var now = DateTime.UtcNow;
+
+            foreach (var group in purchase.PurchaseItems.GroupBy(x => x.ProductId))
+            {
+                var quantityToRemove = group.Sum(x => x.Quantity);
+
+                var balance = await _db.StockBalances
+                    .FirstOrDefaultAsync(
+                        x => x.ProductId == group.Key,
+                        cancellationToken);
+
+                if (balance is null ||
+                    balance.QuantityOnHand < quantityToRemove)
+                {
+                    throw new InvalidOperationException(
+                        $"Stock balance is insufficient to reverse product {group.Key}.");
+                }
+
+                balance.QuantityOnHand -= quantityToRemove;
+                balance.LastMovementAt = now;
+                balance.UpdatedAt = now;
+            }
+
+            foreach (var lot in lots)
+            {
+                lot.RemainingQuantity = 0;
+                lot.IsExhausted = true;
+
+                _db.StockMovements.Add(new StockMovement
+                {
+                    StockMovementId = Guid.NewGuid(),
+                    ProductId = lot.ProductId,
+                    InventoryLotId = lot.InventoryLotId,
+                    MovementType = "PurchaseReversal",
+                    QuantityIn = 0,
+                    QuantityOut = lot.OriginalQuantity,
+                    UnitCost = lot.UnitCost,
+                    ReferenceType = "Purchase",
+                    ReferenceId = purchase.PurchaseId,
+                    MovementDate = now,
+                    Notes = $"Deleted purchase {purchase.PurchaseNumber}",
+                    CreatedAt = now
+                });
+            }
+
+            purchase.IsDeleted = true;
+            purchase.DeletedAt = now;
+            purchase.UpdatedAt = now;
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task<bool> RestoreAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable,
+            cancellationToken);
+
+        try
+        {
+            var purchase = await _db.Purchases
+                .Include(x => x.PurchaseItems)
+                    .ThenInclude(x => x.InventoryLots)
+                .FirstOrDefaultAsync(
+                    x => x.PurchaseId == id && x.IsDeleted,
+                    cancellationToken);
+
+            if (purchase is null)
+                return false;
+
+            var lots = purchase.PurchaseItems
+                .SelectMany(x => x.InventoryLots)
+                .ToList();
+
+            if (lots.Count != purchase.PurchaseItems.Count ||
+                lots.Any(x => x.RemainingQuantity != 0 || !x.IsExhausted))
+            {
+                throw new InvalidOperationException(
+                    "The original inventory lots cannot be safely restored.");
+            }
+
+            var lotIds = lots.Select(x => x.InventoryLotId).ToArray();
+
+            var hasAllocations = await _db.SaleItemCostAllocations
+                .AnyAsync(
+                    x => lotIds.Contains(x.InventoryLotId),
+                    cancellationToken);
+
+            if (hasAllocations)
+                throw new InvalidOperationException(
+                    "This purchase cannot be restored because its inventory " +
+                    "has sale cost allocations.");
+
+            var now = DateTime.UtcNow;
+
+            foreach (var group in purchase.PurchaseItems.GroupBy(x => x.ProductId))
+            {
+                var quantityToAdd = group.Sum(x => x.Quantity);
+
+                var balance = await _db.StockBalances
+                    .FirstOrDefaultAsync(
+                        x => x.ProductId == group.Key,
+                        cancellationToken);
+
+                if (balance is null)
+                {
+                    balance = new StockBalance
+                    {
+                        StockBalanceId = Guid.NewGuid(),
+                        ProductId = group.Key,
+                        QuantityOnHand = 0,
+                        UpdatedAt = now
+                    };
+
+                    _db.StockBalances.Add(balance);
+                }
+
+                balance.QuantityOnHand += quantityToAdd;
+                balance.LastMovementAt = now;
+                balance.UpdatedAt = now;
+            }
+
+            foreach (var lot in lots)
+            {
+                lot.RemainingQuantity = lot.OriginalQuantity;
+                lot.IsExhausted = false;
+
+                _db.StockMovements.Add(new StockMovement
+                {
+                    StockMovementId = Guid.NewGuid(),
+                    ProductId = lot.ProductId,
+                    InventoryLotId = lot.InventoryLotId,
+                    MovementType = "PurchaseRestore",
+                    QuantityIn = lot.OriginalQuantity,
+                    QuantityOut = 0,
+                    UnitCost = lot.UnitCost,
+                    ReferenceType = "Purchase",
+                    ReferenceId = purchase.PurchaseId,
+                    MovementDate = now,
+                    Notes = $"Restored purchase {purchase.PurchaseNumber}",
+                    CreatedAt = now
+                });
+            }
+
+            purchase.IsDeleted = false;
+            purchase.DeletedAt = null;
+            purchase.UpdatedAt = now;
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+
     public async Task<Purchase?> CreateAndReceiveAsync(
         Purchase purchase,
         CancellationToken cancellationToken = default)

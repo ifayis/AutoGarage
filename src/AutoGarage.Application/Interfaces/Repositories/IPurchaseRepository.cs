@@ -1,3 +1,4 @@
+
 using AutoGarage.Domain.Entities;
 
 namespace AutoGarage.Application.Interfaces.Repositories;
@@ -27,5 +28,18 @@ public interface IPurchaseRepository
 
     Task<Purchase?> CreateAndReceiveAsync(
         Purchase purchase,
+        CancellationToken cancellationToken = default);
+
+    Task<Purchase?> UpdateAsync(
+        Guid id,
+        Purchase updatedPurchase,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> RestoreAsync(
+        Guid id,
         CancellationToken cancellationToken = default);
 }

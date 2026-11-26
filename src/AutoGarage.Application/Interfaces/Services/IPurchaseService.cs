@@ -1,3 +1,4 @@
+
 using AutoGarage.Application.Features.Purchases;
 
 namespace AutoGarage.Application.Interfaces.Services;
@@ -19,5 +20,18 @@ public interface IPurchaseService
 
     Task<PurchaseResponse> CreateAsync(
         PurchaseCreateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<PurchaseResponse?> UpdateAsync(
+        Guid id,
+        PurchaseUpdateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> RestoreAsync(
+        Guid id,
         CancellationToken cancellationToken = default);
 }

@@ -11,11 +11,11 @@ namespace AutoGarage.Api.Controllers;
 [Authorize]
 public sealed class PurchasesController : ControllerBase
 {
-    private readonly IPurchaseService _service;
+    private readonly IPurchaseService _purchaseService;
 
     public PurchasesController(IPurchaseService service)
     {
-        _service = service;
+        _purchaseService = service;
     }
 
     [HttpGet]
@@ -38,7 +38,7 @@ public sealed class PurchasesController : ControllerBase
             });
         }
 
-        return Ok(await _service.GetAllAsync(
+        return Ok(await _purchaseService.GetAllAsync(
             search, supplierId, fromDate, toDate,
             page, pageSize, cancellationToken));
     }
@@ -50,7 +50,7 @@ public sealed class PurchasesController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var result = await _service.GetByIdAsync(id, cancellationToken);
+        var result = await _purchaseService.GetByIdAsync(id, cancellationToken);
 
         return result is null ? NotFound() : Ok(result);
     }
@@ -65,7 +65,7 @@ public sealed class PurchasesController : ControllerBase
     {
         try
         {
-            var result = await _service.CreateAsync(
+            var result = await _purchaseService.CreateAsync(
                 request, cancellationToken);
 
             return CreatedAtAction(
@@ -80,6 +80,86 @@ public sealed class PurchasesController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return Conflict(new { message = ex.Message });
+        }
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<IActionResult> Update(
+    Guid id,
+    [FromBody] PurchaseUpdateRequest request,
+    CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _purchaseService.UpdateAsync(
+                id,
+                request,
+                cancellationToken);
+
+            if (result is null)
+                return NotFound();
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var deleted = await _purchaseService.DeleteAsync(
+                id,
+                cancellationToken);
+
+            if (!deleted)
+                return NotFound();
+
+            return NoContent();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
+    }
+
+    [HttpPatch("{id:guid}/restore")]
+    public async Task<IActionResult> Restore(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var restored = await _purchaseService.RestoreAsync(
+                id,
+                cancellationToken);
+
+            if (!restored)
+                return NotFound();
+
+            return NoContent();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
         }
     }
 }

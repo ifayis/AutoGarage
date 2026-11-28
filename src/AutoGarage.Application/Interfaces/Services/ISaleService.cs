@@ -1,5 +1,4 @@
-﻿
-using AutoGarage.Application.Features.Sales;
+﻿using AutoGarage.Application.Features.Sales;
 
 namespace AutoGarage.Application.Interfaces.Services;
 
@@ -25,5 +24,18 @@ public interface ISaleService
     Task<SaleResponse?> AddPaymentAsync(
         Guid id,
         SalePaymentCreateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<SaleResponse?> UpdateAsync(
+        Guid id,
+        SaleUpdateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<SaleResponse?> RestoreAsync(
+        Guid id,
         CancellationToken cancellationToken = default);
 }

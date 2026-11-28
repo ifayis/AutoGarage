@@ -183,8 +183,6 @@ public sealed class SaleService : ISaleService
                 "Invoice discount cannot exceed the subtotal.");
         }
 
-        // Allocate the invoice discount proportionally across the items.
-        // This also makes VAT calculations use the discounted taxable amount.
         var eligibleSubtotal = sale.SubTotal;
         var remainingDiscount = sale.DiscountAmount;
 
@@ -212,8 +210,6 @@ public sealed class SaleService : ISaleService
             var taxableAmount = RoundMoney(
                 itemSubtotal - allocatedDiscount);
 
-            // Match the existing convention: VAT is rounded to 3 decimal
-            // places at the line level, using the Oman Rial precision.
             item.VATAmount = RoundMoney(
                 taxableAmount * item.VATRate / 100m);
 
@@ -294,11 +290,89 @@ public sealed class SaleService : ISaleService
 
     private static string GenerateInvoiceNumber()
     {
-        // Unique enough for the current implementation; a database-backed
-        // number sequence is preferable when concurrent billing is common.
         return $"INV-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid():N}"
             [..23].ToUpperInvariant();
     }
+
+    public async Task<SaleResponse?> UpdateAsync(
+    Guid id,
+    SaleUpdateRequest request,
+    CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (id == Guid.Empty)
+            throw new ArgumentException("Sale ID cannot be empty.");
+
+        if (request.DiscountAmount < 0m)
+            throw new ArgumentException("Discount cannot be negative.");
+
+        if (request.LabourCharge < 0m)
+            throw new ArgumentException("Labour charge cannot be negative.");
+
+        if (request.Notes?.Length > 1000)
+            throw new ArgumentException("Notes cannot exceed 1000 characters.");
+
+        if (request.CustomerId.HasValue)
+        {
+            if (request.CustomerId.Value == Guid.Empty ||
+                !await _repository.CustomerExistsAsync(
+                    request.CustomerId.Value,
+                    cancellationToken))
+            {
+                throw new ArgumentException(
+                    "The selected customer was not found or is inactive.");
+            }
+        }
+
+        var updated = await _repository.UpdateAsync(
+            id,
+            request.CustomerId,
+            RoundMoney(request.DiscountAmount),
+            RoundMoney(request.LabourCharge),
+            string.IsNullOrWhiteSpace(request.Notes)
+                ? null
+                : request.Notes.Trim(),
+            cancellationToken);
+
+        return updated is null ? null : Map(updated);
+    }
+
+    public Task<bool> DeleteAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("Sale ID cannot be empty.");
+
+        return _repository.SetDeletedAsync(
+            id,
+            true,
+            cancellationToken);
+    }
+
+    public async Task<SaleResponse?> RestoreAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("Sale ID cannot be empty.");
+
+        var restored = await _repository.SetDeletedAsync(
+            id,
+            false,
+            cancellationToken);
+
+        if (!restored)
+            return null;
+
+        var sale = await _repository.GetByIdAsync(
+            id,
+            cancellationToken);
+
+        return sale is null ? null : Map(sale);
+    }
+
 
     private static decimal RoundMoney(decimal amount) =>
         Math.Round(amount, 3, MidpointRounding.AwayFromZero);

@@ -1,5 +1,4 @@
-﻿
-using AutoGarage.Domain.Entities;
+﻿using AutoGarage.Domain.Entities;
 
 namespace AutoGarage.Application.Interfaces.Repositories;
 
@@ -33,5 +32,18 @@ public interface ISaleRepository
     Task<Sale?> AddPaymentAsync(
         Guid saleId,
         SalePayment payment,
+        CancellationToken cancellationToken = default);
+
+    Task<Sale?> UpdateAsync(
+        Guid id,
+        Guid? customerId,
+        decimal discountAmount,
+        decimal labourCharge,
+        string? notes,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> SetDeletedAsync(
+        Guid id,
+        bool isDeleted,
         CancellationToken cancellationToken = default);
 }

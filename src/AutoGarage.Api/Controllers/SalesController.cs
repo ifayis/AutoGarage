@@ -1,5 +1,4 @@
-﻿
-using AutoGarage.Application.Features.Sales;
+﻿using AutoGarage.Application.Features.Sales;
 using AutoGarage.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -38,7 +37,7 @@ public sealed class SalesController : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { error = ex.Message });
         }
     }
 
@@ -47,12 +46,17 @@ public sealed class SalesController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var result = await _saleService.GetByIdAsync(
-            id, cancellationToken);
+        try
+        {
+            var result = await _saleService.GetByIdAsync(
+                id, cancellationToken);
 
-        return result is null
-            ? NotFound(new { message = "Sale not found." })
-            : Ok(result);
+            return result is null ? NotFound() : Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     [HttpPost]
@@ -72,11 +76,78 @@ public sealed class SalesController : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { error = ex.Message });
         }
         catch (InvalidOperationException ex)
         {
-            return Conflict(new { message = ex.Message });
+            return Conflict(new { error = ex.Message });
+        }
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<IActionResult> Update(
+        Guid id,
+        [FromBody] SaleUpdateRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _saleService.UpdateAsync(
+                id, request, cancellationToken);
+
+            return result is null ? NotFound() : Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var deleted = await _saleService.DeleteAsync(
+                id, cancellationToken);
+
+            return deleted ? NoContent() : NotFound();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
+    }
+
+    [HttpPatch("{id:guid}/restore")]
+    public async Task<IActionResult> Restore(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _saleService.RestoreAsync(
+                id, cancellationToken);
+
+            return result is null ? NotFound() : Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
         }
     }
 
@@ -91,17 +162,15 @@ public sealed class SalesController : ControllerBase
             var result = await _saleService.AddPaymentAsync(
                 id, request, cancellationToken);
 
-            return result is null
-                ? NotFound(new { message = "Sale not found." })
-                : Ok(result);
+            return result is null ? NotFound() : Ok(result);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { error = ex.Message });
         }
         catch (InvalidOperationException ex)
         {
-            return Conflict(new { message = ex.Message });
+            return Conflict(new { error = ex.Message });
         }
     }
 }

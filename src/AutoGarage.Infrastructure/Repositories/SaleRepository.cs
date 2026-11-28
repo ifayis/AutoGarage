@@ -151,7 +151,6 @@ public sealed class SaleRepository : ISaleRepository
                     "Each product must appear only once in a sale.");
             }
 
-            // Recheck product availability inside the transaction.
             var productIds = sale.SaleItems
                 .Select(x => x.ProductId)
                 .Distinct()
@@ -190,7 +189,6 @@ public sealed class SaleRepository : ISaleRepository
                 .Where(x => productIds.Contains(x.ProductId))
                 .ToDictionaryAsync(x => x.ProductId, cancellationToken);
 
-            // FIFO: oldest received lot first, with a deterministic tie-breaker.
             var lots = await _context.InventoryLots
                 .Where(x => productIds.Contains(x.ProductId)
                             && x.RemainingQuantity > 0
@@ -203,7 +201,6 @@ public sealed class SaleRepository : ISaleRepository
                 .GroupBy(x => x.ProductId)
                 .ToDictionary(group => group.Key, group => group.ToList());
 
-            // Validate all stock before making any inventory changes.
             foreach (var item in sale.SaleItems)
             {
                 if (!balances.TryGetValue(item.ProductId, out var balance)
@@ -225,7 +222,6 @@ public sealed class SaleRepository : ISaleRepository
                 }
             }
 
-            // Add the sale and its items in the same transaction.
             _context.Sales.Add(sale);
 
             decimal totalCostOfGoodsSold = 0m;
@@ -300,7 +296,6 @@ public sealed class SaleRepository : ISaleRepository
 
                 item.CostOfGoodsSold = RoundMoney(itemCost);
 
-                // VAT is excluded from gross profit.
                 item.GrossProfit = RoundMoney(
                     item.UnitSellingPrice * item.Quantity
                     - item.DiscountAmount
@@ -311,8 +306,6 @@ public sealed class SaleRepository : ISaleRepository
 
             sale.CostOfGoodsSold = RoundMoney(totalCostOfGoodsSold);
 
-            // Labour charge is included as revenue because this schema does
-            // not store a separate labour cost.
             sale.GrossProfit = RoundMoney(
                 sale.SubTotal
                 - sale.DiscountAmount
@@ -410,6 +403,349 @@ public sealed class SaleRepository : ISaleRepository
         }
     }
 
+    public async Task<Sale?> UpdateAsync(
+    Guid id,
+    Guid? customerId,
+    decimal discountAmount,
+    decimal labourCharge,
+    string? notes,
+    CancellationToken cancellationToken = default)
+    {
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
+        try
+        {
+            var sale = await _context.Sales
+                .Include(x => x.SaleItems)
+                .Include(x => x.Payments)
+                .FirstOrDefaultAsync(
+                    x => x.SaleId == id && !x.IsDeleted,
+                    cancellationToken);
+
+            if (sale is null)
+                return null;
+
+            if (sale.Status != "Completed")
+                throw new InvalidOperationException(
+                    "Only completed sales can be updated.");
+
+            if (sale.Payments.Any())
+                throw new InvalidOperationException(
+                    "A sale with payments cannot be updated.");
+
+            if (discountAmount > sale.SubTotal)
+                throw new ArgumentException(
+                    "Discount cannot exceed the sale subtotal.");
+
+            if (customerId.HasValue)
+            {
+                var customerExists = await _context.Customers
+                    .AnyAsync(
+                        x => x.CustomerId == customerId.Value
+                             && x.IsActive
+                             && !x.IsDeleted,
+                        cancellationToken);
+
+                if (!customerExists)
+                    throw new ArgumentException(
+                        "The selected customer is unavailable.");
+            }
+
+            sale.CustomerId = customerId;
+            sale.DiscountAmount = RoundMoney(discountAmount);
+            sale.LabourCharge = RoundMoney(labourCharge);
+            sale.Notes = notes;
+            sale.UpdatedAt = DateTime.Now;
+
+            var remainingDiscount = sale.DiscountAmount;
+
+            for (var i = 0; i < sale.SaleItems.Count; i++)
+            {
+                var item = sale.SaleItems.ElementAt(i);
+
+                var itemSubtotal = RoundMoney(
+                    item.UnitSellingPrice * item.Quantity);
+
+                var allocatedDiscount = i == sale.SaleItems.Count - 1
+                    ? remainingDiscount
+                    : sale.SubTotal <= 0m
+                        ? 0m
+                        : RoundMoney(
+                            sale.DiscountAmount * itemSubtotal / sale.SubTotal);
+
+                allocatedDiscount = Math.Clamp(
+                    allocatedDiscount,
+                    0m,
+                    Math.Max(0m, remainingDiscount));
+
+                remainingDiscount = RoundMoney(
+                    remainingDiscount - allocatedDiscount);
+
+                item.DiscountAmount = allocatedDiscount;
+
+                var taxableAmount = RoundMoney(
+                    itemSubtotal - allocatedDiscount);
+
+                item.VATAmount = RoundMoney(
+                    taxableAmount * item.VATRate / 100m);
+
+                item.LineTotal = RoundMoney(
+                    taxableAmount + item.VATAmount);
+
+                item.GrossProfit = RoundMoney(
+                    itemSubtotal
+                    - allocatedDiscount
+                    - item.CostOfGoodsSold);
+            }
+
+            sale.VATAmount = RoundMoney(
+                sale.SaleItems.Sum(x => x.VATAmount));
+
+            sale.GrandTotal = RoundMoney(
+                sale.SubTotal
+                - sale.DiscountAmount
+                + sale.LabourCharge
+                + sale.VATAmount);
+
+            sale.GrossProfit = RoundMoney(
+                sale.SubTotal
+                - sale.DiscountAmount
+                + sale.LabourCharge
+                - sale.CostOfGoodsSold);
+
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return await GetByIdAsync(id, cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task<bool> SetDeletedAsync(
+        Guid id,
+        bool isDeleted,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
+        try
+        {
+            var sale = await _context.Sales
+                .Include(x => x.SaleItems)
+                .Include(x => x.Payments)
+                .FirstOrDefaultAsync(
+                    x => x.SaleId == id,
+                    cancellationToken);
+
+            if (sale is null)
+                return false;
+
+            if (sale.IsDeleted == isDeleted)
+                return false;
+
+            if (isDeleted && sale.Status != "Completed")
+                throw new InvalidOperationException(
+                    "Only completed sales can be deleted.");
+
+            if (!isDeleted && sale.Status != "Cancelled")
+                throw new InvalidOperationException(
+                    "Only cancelled sales can be restored.");
+
+            if (sale.Payments.Any())
+                throw new InvalidOperationException(
+                    "A sale with payments cannot be deleted or restored. Refund or reverse its payments first.");
+
+            if (sale.SaleItems.Count == 0)
+                throw new InvalidOperationException(
+                    "The sale has no items.");
+
+            var saleItemIds = sale.SaleItems
+                .Select(x => x.SaleItemId)
+                .ToArray();
+
+            var allocations = await _context.SaleItemCostAllocations
+                .Where(x => saleItemIds.Contains(x.SaleItemId))
+                .ToListAsync(cancellationToken);
+
+            if (allocations.Count == 0)
+                throw new InvalidOperationException(
+                    "The sale has no FIFO cost allocations. Inventory cannot be safely changed.");
+
+            foreach (var item in sale.SaleItems)
+            {
+                var allocatedQuantity = allocations
+                    .Where(x => x.SaleItemId == item.SaleItemId)
+                    .Sum(x => x.QuantityAllocated);
+
+                if (allocatedQuantity != item.Quantity)
+                    throw new InvalidOperationException(
+                        "FIFO allocation quantities do not match the sold quantities.");
+            }
+
+            if (allocations.Any(x =>
+                    x.QuantityAllocated <= 0 ||
+                    x.QuantityAllocated != decimal.Truncate(x.QuantityAllocated)))
+            {
+                throw new InvalidOperationException(
+                    "Invalid FIFO allocation quantity.");
+            }
+
+            var lotIds = allocations
+                .Select(x => x.InventoryLotId)
+                .Distinct()
+                .ToArray();
+
+            var lots = await _context.InventoryLots
+                .Where(x => lotIds.Contains(x.InventoryLotId))
+                .ToDictionaryAsync(
+                    x => x.InventoryLotId,
+                    cancellationToken);
+
+            var productIds = sale.SaleItems
+                .Select(x => x.ProductId)
+                .Distinct()
+                .ToArray();
+
+            var balances = await _context.StockBalances
+                .Where(x => productIds.Contains(x.ProductId))
+                .ToDictionaryAsync(
+                    x => x.ProductId,
+                    cancellationToken);
+
+            foreach (var allocation in allocations)
+            {
+                if (!lots.TryGetValue(
+                        allocation.InventoryLotId,
+                        out var lot))
+                {
+                    throw new InvalidOperationException(
+                        "An original FIFO inventory lot is missing.");
+                }
+
+                var item = sale.SaleItems.First(
+                    x => x.SaleItemId == allocation.SaleItemId);
+
+                if (lot.ProductId != item.ProductId)
+                    throw new InvalidOperationException(
+                        "FIFO allocation references an incorrect product lot.");
+            }
+
+            foreach (var item in sale.SaleItems)
+            {
+                if (!balances.TryGetValue(
+                        item.ProductId,
+                        out var balance))
+                {
+                    throw new InvalidOperationException(
+                        "A stock balance is missing for a sale product.");
+                }
+
+                if (!isDeleted && balance.QuantityOnHand < item.Quantity)
+                    throw new InvalidOperationException(
+                        "There is insufficient stock to restore this sale.");
+            }
+
+            if (!isDeleted)
+            {
+                foreach (var allocation in allocations)
+                {
+                    var lot = lots[allocation.InventoryLotId];
+
+                    if (lot.RemainingQuantity < (int)allocation.QuantityAllocated)
+                        throw new InvalidOperationException(
+                            "The original FIFO lots no longer have enough stock to restore this sale.");
+                }
+            }
+
+            var now = DateTime.Now;
+
+            foreach (var allocation in allocations)
+            {
+                var lot = lots[allocation.InventoryLotId];
+                var quantity = (int)allocation.QuantityAllocated;
+
+                if (isDeleted)
+                {
+                    lot.RemainingQuantity += quantity;
+                    lot.IsExhausted = false;
+                }
+                else
+                {
+                    lot.RemainingQuantity -= quantity;
+                    lot.IsExhausted = lot.RemainingQuantity == 0;
+                }
+            }
+
+            foreach (var item in sale.SaleItems)
+            {
+                var balance = balances[item.ProductId];
+
+                if (isDeleted)
+                    balance.QuantityOnHand += item.Quantity;
+                else
+                    balance.QuantityOnHand -= item.Quantity;
+
+                balance.LastMovementAt = now;
+                balance.UpdatedAt = now;
+            }
+
+            foreach (var allocation in allocations)
+            {
+                var item = sale.SaleItems.First(
+                    x => x.SaleItemId == allocation.SaleItemId);
+
+                var quantity = (int)allocation.QuantityAllocated;
+
+                _context.StockMovements.Add(new StockMovement
+                {
+                    StockMovementId = Guid.NewGuid(),
+                    ProductId = item.ProductId,
+                    InventoryLotId = allocation.InventoryLotId,
+
+                    MovementType = isDeleted
+                        ? "SaleCancellation"
+                        : "SaleRestore",
+
+                    QuantityIn = isDeleted ? quantity : 0,
+                    QuantityOut = isDeleted ? 0 : quantity,
+
+                    UnitCost = allocation.UnitCost,
+
+                    ReferenceType = "Sale",
+                    ReferenceId = sale.SaleId,
+
+                    MovementDate = now,
+                    Notes = sale.InvoiceNumber,
+                    CreatedAt = now
+                });
+            }
+
+            sale.IsDeleted = isDeleted;
+            sale.DeletedAt = isDeleted ? now : null;
+            sale.Status = isDeleted ? "Cancelled" : "Completed";
+            sale.UpdatedAt = now;
+
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
     private static decimal RoundMoney(decimal amount) =>
         Math.Round(amount, 3, MidpointRounding.AwayFromZero);
 }

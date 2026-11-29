@@ -13,14 +13,11 @@ public sealed class ProductRequest
     [StringLength(250, MinimumLength = 2)]
     public string ProductName { get; set; } = string.Empty;
 
-    [StringLength(250)]
-    public string? PartName { get; set; }
-
     [Required]
     public Guid CategoryId { get; set; }
 
     [StringLength(150)]
-    public string? CarCompany { get; set; }
+    public string? Brand { get; set; }
 
     [Required]
     [StringLength(50)]

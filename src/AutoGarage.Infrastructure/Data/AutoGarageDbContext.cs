@@ -129,8 +129,7 @@ public sealed class AutoGarageDbContext : DbContext
             e.Property(x => x.ProductId).ValueGeneratedNever();
             e.Property(x => x.ProductCode).HasMaxLength(100).IsRequired();
             e.Property(x => x.ProductName).HasMaxLength(250).IsRequired();
-            e.Property(x => x.PartName).HasMaxLength(250);
-            e.Property(x => x.CarCompany).HasMaxLength(150);
+            e.Property(x => x.Brand).HasMaxLength(150);
             e.Property(x => x.Unit).HasMaxLength(50).IsRequired();
             e.Property(x => x.SellingPrice).HasPrecision(18, 3);
             e.Property(x => x.IsActive).HasDefaultValue(true);
@@ -141,8 +140,8 @@ public sealed class AutoGarageDbContext : DbContext
                 .IsUnique()
                 .HasDatabaseName("UQ_Products_ProductCode");
 
-            e.HasIndex(x => x.CarCompany)
-                .HasDatabaseName("IX_Products_CarCompany");
+            e.HasIndex(x => x.Brand)
+                .HasDatabaseName("IX_Products_Brand");
 
             e.HasOne(x => x.Category)
                 .WithMany(x => x.Products)
@@ -297,7 +296,6 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasForeignKey(x => x.SaleItemId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            // Quantity is int.
             e.Property(x => x.UnitSellingPrice).HasPrecision(18, 3);
             e.Property(x => x.DiscountAmount).HasPrecision(18, 3);
             e.Property(x => x.VATRate).HasPrecision(9, 4);

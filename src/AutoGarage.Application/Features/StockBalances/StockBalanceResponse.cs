@@ -13,7 +13,7 @@ public sealed class StockBalanceResponse
 
     public string? CategoryName { get; set; }
 
-    public string? CarCompany { get; set; }
+    public string? Brand { get; set; }
 
     public string Unit { get; set; } = "Piece";
 

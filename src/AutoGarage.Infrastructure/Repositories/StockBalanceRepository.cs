@@ -32,7 +32,7 @@ public sealed class StockBalanceRepository
                     ? x.Category.CategoryName
                     : null,
 
-                CarCompany = x.CarCompany,
+                Brand = x.Brand,
                 Unit = x.Unit,
 
                 AvailableStock = x.StockBalances
@@ -91,8 +91,8 @@ public sealed class StockBalanceRepository
             query = query.Where(x =>
                 x.ProductCode.Contains(term) ||
                 x.ProductName.Contains(term) ||
-                (x.CarCompany != null &&
-                 x.CarCompany.Contains(term)) ||
+                (x.Brand != null &&
+                 x.Brand.Contains(term)) ||
                 (x.CategoryName != null &&
                  x.CategoryName.Contains(term)));
         }

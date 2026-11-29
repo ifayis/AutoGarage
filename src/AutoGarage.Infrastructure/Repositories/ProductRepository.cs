@@ -41,12 +41,10 @@ public sealed class ProductRepository : IProductRepository
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
-
             query = query.Where(x =>
                 x.ProductCode.Contains(term) ||
                 x.ProductName.Contains(term) ||
-                (x.PartName != null && x.PartName.Contains(term)) ||
-                (x.CarCompany != null && x.CarCompany.Contains(term)) ||
+                (x.Brand != null && x.Brand.Contains(term)) ||
                 x.ProductBarcodes.Any(b => b.Barcode.Contains(term)));
         }
 

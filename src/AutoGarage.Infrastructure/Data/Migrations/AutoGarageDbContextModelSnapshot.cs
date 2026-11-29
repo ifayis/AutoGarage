@@ -371,7 +371,7 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("CarCompany")
+                    b.Property<string>("Brand")
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
@@ -400,10 +400,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
                     b.Property<int>("MinimumStock")
                         .HasColumnType("int");
-
-                    b.Property<string>("PartName")
-                        .HasMaxLength(250)
-                        .HasColumnType("nvarchar(250)");
 
                     b.Property<string>("ProductCode")
                         .IsRequired()
@@ -439,8 +435,8 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.HasKey("ProductId")
                         .HasName("PK_Products");
 
-                    b.HasIndex("CarCompany")
-                        .HasDatabaseName("IX_Products_CarCompany");
+                    b.HasIndex("Brand")
+                        .HasDatabaseName("IX_Products_Brand");
 
                     b.HasIndex("CategoryId");
 
@@ -568,9 +564,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
                     b.Property<Guid>("SupplierId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("SupplierInvoiceNo")
-                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");

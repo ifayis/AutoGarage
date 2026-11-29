@@ -88,9 +88,8 @@ public sealed class ProductService : IProductService
             ProductId = Guid.NewGuid(),
             ProductCode = code,
             ProductName = request.ProductName.Trim(),
-            PartName = Clean(request.PartName),
             CategoryId = request.CategoryId,
-            CarCompany = Clean(request.CarCompany),
+            Brand = Clean(request.Brand),
             Unit = request.Unit.Trim(),
             SellingPrice = request.SellingPrice,
             VATApplicable = request.VATApplicable,
@@ -160,11 +159,9 @@ public sealed class ProductService : IProductService
 
         product.ProductCode = code;
         product.ProductName = request.ProductName.Trim();
-        product.PartName = Clean(request.PartName);
         product.CategoryId = request.CategoryId;
-        product.CarCompany = Clean(request.CarCompany);
-        product.Unit = request.Unit.Trim();
-        product.SellingPrice = request.SellingPrice;
+        product.Brand = Clean(request.Brand);
+        product.Unit = request.Unit.Trim(); product.SellingPrice = request.SellingPrice;
         product.VATApplicable = request.VATApplicable;
         product.RestockLevel = request.RestockLevel;
         product.MinimumStock = request.MinimumStock;
@@ -324,10 +321,9 @@ public sealed class ProductService : IProductService
         ProductId = x.ProductId,
         ProductCode = x.ProductCode,
         ProductName = x.ProductName,
-        PartName = x.PartName,
         CategoryId = x.CategoryId,
         CategoryName = x.Category?.CategoryName,
-        CarCompany = x.CarCompany,
+        Brand = x.Brand,
         Unit = x.Unit,
         SellingPrice = x.SellingPrice,
         VATApplicable = x.VATApplicable,

@@ -9,13 +9,11 @@ public class Product
 
     public string ProductName { get; set; } = string.Empty;
 
-    public string? PartName { get; set; }
-
     public Guid CategoryId { get; set; }
 
     public Category? Category { get; set; }
 
-    public string? CarCompany { get; set; }
+    public string? Brand { get; set; }
 
     public string Unit { get; set; } = "Piece";
 

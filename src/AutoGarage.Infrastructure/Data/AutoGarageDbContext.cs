@@ -1,7 +1,6 @@
 ﻿
 using AutoGarage.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
-using static Dapper.SqlMapper;
 
 namespace AutoGarage.Infrastructure.Data;
 
@@ -61,13 +60,19 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasDatabaseName("UQ_Categories_CategoryName");
         });
 
+
         // Store rooms
         modelBuilder.Entity<StoreRoom>(e =>
         {
             e.HasKey(x => x.StoreRoomId);
+
             e.Property(x => x.RoomName)
                 .HasMaxLength(150)
                 .IsRequired();
+
+            e.HasIndex(x => x.RoomName)
+                .IsUnique()
+                .HasDatabaseName("UQ_StoreRooms_RoomName");
 
             e.HasMany(x => x.Locations)
                 .WithOne(x => x.StoreRoom)
@@ -75,18 +80,36 @@ public sealed class AutoGarageDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        // Store room locations
         modelBuilder.Entity<StoreRoomLocation>(e =>
         {
             e.HasKey(x => x.StoreRoomLocationId);
+
             e.Property(x => x.LocationCode)
                 .HasMaxLength(100)
                 .IsRequired();
-            e.Property(x => x.RackNumber).HasMaxLength(50);
-            e.Property(x => x.ShelfNumber).HasMaxLength(50);
-            e.Property(x => x.BinNumber).HasMaxLength(50);
 
-            e.HasIndex(x => new { x.StoreRoomId, x.LocationCode })
-                .IsUnique();
+            e.Property(x => x.RackNumber)
+                .HasMaxLength(50);
+
+            e.Property(x => x.ShelfNumber)
+                .HasMaxLength(50);
+
+            e.Property(x => x.BinNumber)
+                .HasMaxLength(50);
+
+            e.Property(x => x.LocationNotes)
+                .HasMaxLength(1000);
+
+            e.Property(x => x.IsDeleted)
+                .HasDefaultValue(false);
+
+            e.HasIndex(x => new
+            {
+                x.StoreRoomId,
+                x.LocationCode
+            })
+            .IsUnique();
         });
 
         // Product locations
@@ -105,11 +128,11 @@ public sealed class AutoGarageDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
 
             e.HasIndex(x => new
-                {
-                    x.ProductId,
-                    x.StoreRoomLocationId
-                })
-                .IsUnique();
+            {
+                x.ProductId,
+                x.StoreRoomLocationId
+            })
+            .IsUnique();
         });
 
         // Products

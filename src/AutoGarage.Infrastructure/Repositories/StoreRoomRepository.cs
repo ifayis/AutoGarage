@@ -27,10 +27,11 @@ public sealed class StoreRoomRepository : IStoreRoomRepository
                 RoomName = x.RoomName,
                 Description = x.Description,
 
-                TotalLocations = x.Locations.Count(),
+                TotalLocations = x.Locations.Count(
+                                l => !l.IsDeleted),
 
                 ActiveLocations = x.Locations.Count(
-                    l => l.IsActive),
+                                l => l.IsActive && !l.IsDeleted),
 
                 IsActive = x.IsActive,
                 IsDeleted = x.IsDeleted,
@@ -282,7 +283,8 @@ public sealed class StoreRoomRepository : IStoreRoomRepository
         var hasActiveLocations =
             await _db.StoreRoomLocations.AnyAsync(
                 x => x.StoreRoomId == storeRoomId &&
-                     x.IsActive,
+                     x.IsActive &&
+                     !x.IsDeleted,
                 cancellationToken);
 
         if (hasActiveLocations)

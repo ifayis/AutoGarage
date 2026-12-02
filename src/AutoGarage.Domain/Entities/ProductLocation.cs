@@ -1,5 +1,4 @@
-﻿
-namespace AutoGarage.Domain.Entities;
+﻿namespace AutoGarage.Domain.Entities;
 
 public class ProductLocation
 {
@@ -16,6 +15,4 @@ public class ProductLocation
     public bool IsPrimary { get; set; }
 
     public DateTime CreatedAt { get; set; }
-
-    public DateTime UpdatedAt { get; set; }
 }

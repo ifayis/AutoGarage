@@ -85,6 +85,8 @@ builder.Services.AddScoped<IStoreRoomRepository, StoreRoomRepository>();
 builder.Services.AddScoped<IStoreRoomService, StoreRoomService>();
 builder.Services.AddScoped<IStoreRoomLocationRepository, StoreRoomLocationRepository>();
 builder.Services.AddScoped<IStoreRoomLocationService, StoreRoomLocationService>();
+builder.Services.AddScoped<IProductLocationRepository, ProductLocationRepository>();
+builder.Services.AddScoped<IProductLocationService, ProductLocationService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

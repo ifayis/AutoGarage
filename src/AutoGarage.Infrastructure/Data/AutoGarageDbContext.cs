@@ -22,8 +22,7 @@ public sealed class AutoGarageDbContext : DbContext
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<SaleItem> SaleItems => Set<SaleItem>();
     public DbSet<SalePayment> SalePayments => Set<SalePayment>();
-    public DbSet<SaleItemCostAllocation> SaleItemCostAllocations
-        => Set<SaleItemCostAllocation>();
+    public DbSet<SaleItemCostAllocation> SaleItemCostAllocations => Set<SaleItemCostAllocation>();
     public DbSet<InventoryLot> InventoryLots => Set<InventoryLot>();
     public DbSet<ProductLocation> ProductLocations => Set<ProductLocation>();
     public DbSet<StockBalance> StockBalances => Set<StockBalance>();
@@ -112,6 +111,7 @@ public sealed class AutoGarageDbContext : DbContext
             .IsUnique();
         });
 
+
         // Product locations
         modelBuilder.Entity<ProductLocation>(e =>
         {
@@ -133,6 +133,11 @@ public sealed class AutoGarageDbContext : DbContext
                 x.StoreRoomLocationId
             })
             .IsUnique();
+
+            e.HasIndex(x => x.ProductId)
+                .IsUnique()
+                .HasFilter("[IsPrimary] = 1")
+                .HasDatabaseName("UQ_ProductLocations_Primary");
         });
 
         // Products

@@ -1,4 +1,6 @@
 ﻿
+using AutoGarage.Application.Features.ProductLocations;
+
 namespace AutoGarage.Application.Features.Products;
 
 public sealed class ProductResponse
@@ -32,6 +34,11 @@ public sealed class ProductResponse
     public bool IsDeleted { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    public List<ProductLocationResponse> Locations { get; set; } = new();
+
+    public ProductLocationResponse? PrimaryLocation =>
+        Locations.FirstOrDefault(x => x.IsPrimary);
 
     public List<string> Barcodes { get; set; } = [];
 }

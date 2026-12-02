@@ -1,4 +1,5 @@
 ﻿
+using AutoGarage.Application.Features.ProductLocations;
 using System.ComponentModel.DataAnnotations;
 
 namespace AutoGarage.Application.Features.Products;
@@ -34,5 +35,8 @@ public sealed class ProductRequest
 
     public bool IsActive { get; set; } = true;
 
+    public List<ProductLocationRequest>? Locations { get; set; }
+
     public List<string> Barcodes { get; set; } = [];
+
 }

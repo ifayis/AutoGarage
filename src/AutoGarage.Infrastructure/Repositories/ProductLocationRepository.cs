@@ -121,6 +121,8 @@ public sealed class ProductLocationRepository
                 cancellationToken);
         }
 
+        var now = DateTime.UtcNow;
+
         var assignment = new ProductLocation
         {
             ProductLocationId = Guid.NewGuid(),
@@ -130,7 +132,9 @@ public sealed class ProductLocationRepository
                 request.StoreRoomLocationId,
 
             IsPrimary = makePrimary,
-            CreatedAt = DateTime.UtcNow
+
+            CreatedAt = now,
+            UpdatedAt = now
         };
 
         _db.ProductLocations.Add(assignment);
@@ -203,10 +207,19 @@ public sealed class ProductLocationRepository
                 cancellationToken);
         }
 
-        assignment.StoreRoomLocationId =
-            request.StoreRoomLocationId;
+        // Update the audit timestamp only when
+        // the assignment has actually changed.
+        if (assignment.StoreRoomLocationId !=
+                request.StoreRoomLocationId ||
+            assignment.IsPrimary != makePrimary)
+        {
+            assignment.StoreRoomLocationId =
+                request.StoreRoomLocationId;
 
-        assignment.IsPrimary = makePrimary;
+            assignment.IsPrimary = makePrimary;
+
+            assignment.UpdatedAt = DateTime.UtcNow;
+        }
 
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -256,6 +269,7 @@ public sealed class ProductLocationRepository
                 cancellationToken);
 
             assignment.IsPrimary = true;
+            assignment.UpdatedAt = DateTime.UtcNow;
 
             await _db.SaveChangesAsync(cancellationToken);
         }
@@ -310,6 +324,7 @@ public sealed class ProductLocationRepository
                     cancellationToken);
 
                 nextPrimary.IsPrimary = true;
+                nextPrimary.UpdatedAt = DateTime.UtcNow;
 
                 await _db.SaveChangesAsync(
                     cancellationToken);
@@ -395,9 +410,12 @@ public sealed class ProductLocationRepository
                         x.IsPrimary)
             .ToListAsync(cancellationToken);
 
+        var now = DateTime.UtcNow;
+
         foreach (var location in primaryLocations)
         {
             location.IsPrimary = false;
+            location.UpdatedAt = now;
         }
 
         await _db.SaveChangesAsync(cancellationToken);

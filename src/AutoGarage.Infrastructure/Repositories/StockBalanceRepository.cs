@@ -1,6 +1,8 @@
 ﻿
+using AutoGarage.Application.Features.ProductLocations;
 using AutoGarage.Application.Features.StockBalances;
 using AutoGarage.Application.Interfaces.Repositories;
+using AutoGarage.Domain.Entities;
 using AutoGarage.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,64 +13,121 @@ public sealed class StockBalanceRepository
 {
     private readonly AutoGarageDbContext _context;
 
-    public StockBalanceRepository(AutoGarageDbContext context)
+    public StockBalanceRepository(
+        AutoGarageDbContext context)
     {
         _context = context;
     }
 
-    private IQueryable<StockBalanceResponse> BuildQuery()
+    private IQueryable<Product> BuildProductQuery()
     {
         return _context.Products
             .AsNoTracking()
-            .Where(x => !x.IsDeleted && x.IsActive)
-            .Select(x => new StockBalanceResponse
-            {
-                ProductId = x.ProductId,
-                ProductCode = x.ProductCode,
-                ProductName = x.ProductName,
-                CategoryId = x.CategoryId,
+            .Where(x => !x.IsDeleted && x.IsActive);
+    }
 
-                CategoryName = x.Category != null
-                    ? x.Category.CategoryName
-                    : null,
+    private static IQueryable<StockBalanceResponse> BuildQuery(
+        IQueryable<Product> products)
+    {
+        return products.Select(x => new StockBalanceResponse
+        {
+            ProductId = x.ProductId,
+            ProductCode = x.ProductCode,
+            ProductName = x.ProductName,
+            CategoryId = x.CategoryId,
 
-                Brand = x.Brand,
-                Unit = x.Unit,
+            CategoryName = x.Category != null
+                ? x.Category.CategoryName
+                : null,
 
-                AvailableStock = x.StockBalances
-                    .Sum(s => (int?)s.QuantityOnHand) ?? 0,
+            Brand = x.Brand,
+            Unit = x.Unit,
 
-                MinimumStock = x.MinimumStock,
-                RestockLevel = x.RestockLevel,
-                SellingPrice = x.SellingPrice,
+            AvailableStock = x.StockBalances
+                .Sum(s => (int?)s.QuantityOnHand) ?? 0,
 
-                InventoryValue = x.InventoryLots
-                    .Where(l =>
-                        !l.IsExhausted &&
-                        l.RemainingQuantity > 0)
-                    .Sum(l => (decimal?)(
-                        l.RemainingQuantity * l.UnitCost)) ?? 0m,
+            MinimumStock = x.MinimumStock,
+            RestockLevel = x.RestockLevel,
+            SellingPrice = x.SellingPrice,
 
-                LastMovementAt = x.StockBalances
-                    .Max(s => s.LastMovementAt),
+            InventoryValue = x.InventoryLots
+                .Where(l =>
+                    !l.IsExhausted &&
+                    l.RemainingQuantity > 0)
+                .Sum(l => (decimal?)(
+                    l.RemainingQuantity * l.UnitCost)) ?? 0m,
 
-                StockStatus =
-                    (x.StockBalances.Sum(
-                        s => (int?)s.QuantityOnHand) ?? 0) <= 0
-                        ? "OutOfStock"
+            LastMovementAt = x.StockBalances
+                .Max(s => s.LastMovementAt),
 
-                    : (x.StockBalances.Sum(
-                        s => (int?)s.QuantityOnHand) ?? 0)
-                        <= x.MinimumStock
-                        ? "Critical"
+            StockStatus =
+                (x.StockBalances.Sum(
+                    s => (int?)s.QuantityOnHand) ?? 0) <= 0
+                    ? "OutOfStock"
 
-                    : (x.StockBalances.Sum(
-                        s => (int?)s.QuantityOnHand) ?? 0)
-                        <= x.RestockLevel
-                        ? "LowStock"
+                : (x.StockBalances.Sum(
+                    s => (int?)s.QuantityOnHand) ?? 0)
+                    <= x.MinimumStock
+                    ? "Critical"
 
-                    : "InStock"
-            });
+                : (x.StockBalances.Sum(
+                    s => (int?)s.QuantityOnHand) ?? 0)
+                    <= x.RestockLevel
+                    ? "LowStock"
+
+                : "InStock",
+
+            Locations = x.ProductLocations
+                .Where(p =>
+                    p.StoreRoomLocation != null &&
+                    p.StoreRoomLocation.IsActive &&
+                    !p.StoreRoomLocation.IsDeleted &&
+                    p.StoreRoomLocation.StoreRoom != null &&
+                    p.StoreRoomLocation.StoreRoom.IsActive &&
+                    !p.StoreRoomLocation.StoreRoom.IsDeleted)
+                .OrderByDescending(p => p.IsPrimary)
+                .ThenBy(p =>
+                    p.StoreRoomLocation!.StoreRoom!.RoomName)
+                .ThenBy(p =>
+                    p.StoreRoomLocation!.LocationCode)
+                .ThenBy(p => p.ProductLocationId)
+                .Select(p => new ProductLocationResponse
+                {
+                    ProductLocationId = p.ProductLocationId,
+
+                    ProductId = x.ProductId,
+                    ProductCode = x.ProductCode,
+                    ProductName = x.ProductName,
+
+                    StoreRoomId =
+                        p.StoreRoomLocation!.StoreRoomId,
+
+                    RoomName =
+                        p.StoreRoomLocation.StoreRoom!.RoomName,
+
+                    StoreRoomLocationId =
+                        p.StoreRoomLocationId,
+
+                    LocationCode =
+                        p.StoreRoomLocation.LocationCode,
+
+                    RackNumber =
+                        p.StoreRoomLocation.RackNumber,
+
+                    ShelfNumber =
+                        p.StoreRoomLocation.ShelfNumber,
+
+                    BinNumber =
+                        p.StoreRoomLocation.BinNumber,
+
+                    LocationNotes =
+                        p.StoreRoomLocation.LocationNotes,
+
+                    IsPrimary = p.IsPrimary,
+                    CreatedAt = p.CreatedAt
+                })
+                .ToList()
+        });
     }
 
     public async Task<(
@@ -80,35 +139,101 @@ public sealed class StockBalanceRepository
             bool lowStockOnly,
             int page,
             int pageSize,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            Guid? storeRoomId = null,
+            Guid? storeRoomLocationId = null)
     {
-        var query = BuildQuery();
+        page = Math.Clamp(page, 1, 1_000_000);
+        pageSize = Math.Clamp(pageSize, 1, 100);
 
+        var products = BuildProductQuery();
+
+        // Category filtering
+        if (categoryId.HasValue)
+        {
+            products = products.Where(x =>
+                x.CategoryId == categoryId.Value);
+        }
+
+        // Storage location filtering
+        if (storeRoomId.HasValue ||
+            storeRoomLocationId.HasValue)
+        {
+            products = products.Where(x =>
+                x.ProductLocations.Any(p =>
+                    p.StoreRoomLocation != null &&
+                    p.StoreRoomLocation.IsActive &&
+                    !p.StoreRoomLocation.IsDeleted &&
+                    p.StoreRoomLocation.StoreRoom != null &&
+                    p.StoreRoomLocation.StoreRoom.IsActive &&
+                    !p.StoreRoomLocation.StoreRoom.IsDeleted &&
+
+                    (!storeRoomId.HasValue ||
+                     p.StoreRoomLocation.StoreRoomId ==
+                     storeRoomId.Value) &&
+
+                    (!storeRoomLocationId.HasValue ||
+                     p.StoreRoomLocationId ==
+                     storeRoomLocationId.Value)));
+        }
+
+        // Product and storage location search
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
 
-            query = query.Where(x =>
+            products = products.Where(x =>
                 x.ProductCode.Contains(term) ||
+
                 x.ProductName.Contains(term) ||
+
                 (x.Brand != null &&
                  x.Brand.Contains(term)) ||
-                (x.CategoryName != null &&
-                 x.CategoryName.Contains(term)));
+
+                (x.Category != null &&
+                 x.Category.CategoryName.Contains(term)) ||
+
+                x.ProductBarcodes.Any(b =>
+                    b.Barcode.Contains(term)) ||
+
+                x.ProductLocations.Any(p =>
+                    p.StoreRoomLocation != null &&
+                    p.StoreRoomLocation.IsActive &&
+                    !p.StoreRoomLocation.IsDeleted &&
+                    p.StoreRoomLocation.StoreRoom != null &&
+                    p.StoreRoomLocation.StoreRoom.IsActive &&
+                    !p.StoreRoomLocation.StoreRoom.IsDeleted &&
+                    (
+                        p.StoreRoomLocation.LocationCode
+                            .Contains(term) ||
+
+                        p.StoreRoomLocation.StoreRoom.RoomName
+                            .Contains(term) ||
+
+                        (p.StoreRoomLocation.RackNumber != null &&
+                         p.StoreRoomLocation.RackNumber
+                             .Contains(term)) ||
+
+                        (p.StoreRoomLocation.ShelfNumber != null &&
+                         p.StoreRoomLocation.ShelfNumber
+                             .Contains(term)) ||
+
+                        (p.StoreRoomLocation.BinNumber != null &&
+                         p.StoreRoomLocation.BinNumber
+                             .Contains(term))
+                    )));
         }
 
-        if (categoryId.HasValue)
-        {
-            query = query.Where(x =>
-                x.CategoryId == categoryId.Value);
-        }
+        var query = BuildQuery(products);
 
+        // Stock status filtering
         if (!string.IsNullOrWhiteSpace(stockStatus))
         {
             query = query.Where(x =>
                 x.StockStatus == stockStatus);
         }
 
+        // Low-stock filtering
         if (lowStockOnly)
         {
             query = query.Where(x =>
@@ -119,7 +244,8 @@ public sealed class StockBalanceRepository
             cancellationToken);
 
         var items = await query
-            .OrderBy(x => x.StockStatus == "OutOfStock" ? 0
+            .OrderBy(x =>
+                x.StockStatus == "OutOfStock" ? 0
                 : x.StockStatus == "Critical" ? 1
                 : x.StockStatus == "LowStock" ? 2
                 : 3)
@@ -133,13 +259,15 @@ public sealed class StockBalanceRepository
         return (items, totalCount);
     }
 
-    public async Task<StockBalanceResponse?> GetByProductIdAsync(
-        Guid productId,
-        CancellationToken cancellationToken = default)
+    public async Task<StockBalanceResponse?>
+        GetByProductIdAsync(
+            Guid productId,
+            CancellationToken cancellationToken = default)
     {
-        return await BuildQuery()
-            .FirstOrDefaultAsync(
-                x => x.ProductId == productId,
-                cancellationToken);
+        var products = BuildProductQuery()
+            .Where(x => x.ProductId == productId);
+
+        return await BuildQuery(products)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 }

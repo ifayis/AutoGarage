@@ -23,10 +23,14 @@ public sealed class StockBalancesController : ControllerBase
     [ProducesResponseType(
         typeof(StockBalancePagedResponse),
         StatusCodes.Status200OK)]
+    [ProducesResponseType(
+        StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetAll(
         [FromQuery] string? search,
         [FromQuery] Guid? categoryId,
         [FromQuery] string? stockStatus,
+        [FromQuery] Guid? storeRoomId,
+        [FromQuery] Guid? storeRoomLocationId,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
@@ -40,13 +44,18 @@ public sealed class StockBalancesController : ControllerBase
                 false,
                 page,
                 pageSize,
-                cancellationToken);
+                cancellationToken,
+                storeRoomId,
+                storeRoomLocationId);
 
             return Ok(result);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
         }
     }
 
@@ -54,7 +63,10 @@ public sealed class StockBalancesController : ControllerBase
     [ProducesResponseType(
         typeof(StockBalanceResponse),
         StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(
+        StatusCodes.Status404NotFound)]
+    [ProducesResponseType(
+        StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetByProductId(
         Guid productId,
         CancellationToken cancellationToken)
@@ -65,19 +77,16 @@ public sealed class StockBalancesController : ControllerBase
                 productId,
                 cancellationToken);
 
-            if (result is null)
-            {
-                return NotFound(new
-                {
-                    message = "Product not found."
-                });
-            }
-
-            return Ok(result);
+            return result is null
+                ? NotFound()
+                : Ok(result);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
         }
     }
 
@@ -85,9 +94,13 @@ public sealed class StockBalancesController : ControllerBase
     [ProducesResponseType(
         typeof(StockBalancePagedResponse),
         StatusCodes.Status200OK)]
+    [ProducesResponseType(
+        StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetLowStock(
         [FromQuery] string? search,
         [FromQuery] Guid? categoryId,
+        [FromQuery] Guid? storeRoomId,
+        [FromQuery] Guid? storeRoomLocationId,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
@@ -101,13 +114,18 @@ public sealed class StockBalancesController : ControllerBase
                 true,
                 page,
                 pageSize,
-                cancellationToken);
+                cancellationToken,
+                storeRoomId,
+                storeRoomLocationId);
 
             return Ok(result);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
         }
     }
 }

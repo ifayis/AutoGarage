@@ -509,6 +509,11 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
                     b.HasKey("ProductLocationId");
 
+                    b.HasIndex("ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ProductLocations_Primary")
+                        .HasFilter("[IsPrimary] = 1");
+
                     b.HasIndex("StoreRoomLocationId");
 
                     b.HasIndex("ProductId", "StoreRoomLocationId")
@@ -930,6 +935,10 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
                     b.HasKey("StoreRoomId");
 
+                    b.HasIndex("RoomName")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_StoreRooms_RoomName");
+
                     b.ToTable("StoreRooms");
                 });
 
@@ -946,8 +955,16 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("LocationCode")
                         .IsRequired()
@@ -955,7 +972,8 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("LocationNotes")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<string>("RackNumber")
                         .HasMaxLength(50)

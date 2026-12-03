@@ -257,6 +257,8 @@ public sealed class ProductRepository : IProductRepository
         var existingLocations = product.ProductLocations
             .ToList();
 
+        var now = DateTime.UtcNow;
+
         // Clear the old primary before assigning a new one.
         foreach (var existing in existingLocations)
         {
@@ -264,6 +266,7 @@ public sealed class ProductRepository : IProductRepository
                 existing.StoreRoomLocationId != primaryLocationId)
             {
                 existing.IsPrimary = false;
+                existing.UpdatedAt = now;
             }
         }
 
@@ -279,11 +282,10 @@ public sealed class ProductRepository : IProductRepository
             }
         }
 
-        // Save the removal and primary clearing first.
-        // The outer transaction protects these changes.
+        // Save removal and primary clearing first.
+        // The outer transaction protects these changes
+        // and prevents partial updates.
         await _db.SaveChangesAsync(cancellationToken);
-
-        var now = DateTime.UtcNow;
 
         foreach (var requested in locations)
         {
@@ -308,7 +310,9 @@ public sealed class ProductRepository : IProductRepository
                         requested.StoreRoomLocationId,
 
                     IsPrimary = isPrimary,
-                    CreatedAt = now
+
+                    CreatedAt = now,
+                    UpdatedAt = now
                 };
 
                 product.ProductLocations.Add(assignment);
@@ -317,7 +321,13 @@ public sealed class ProductRepository : IProductRepository
             }
             else
             {
-                existing.IsPrimary = isPrimary;
+                // Update the timestamp only when
+                // the primary designation changes.
+                if (existing.IsPrimary != isPrimary)
+                {
+                    existing.IsPrimary = isPrimary;
+                    existing.UpdatedAt = now;
+                }
             }
         }
 

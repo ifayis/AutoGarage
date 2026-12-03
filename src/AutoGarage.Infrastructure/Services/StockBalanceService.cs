@@ -29,12 +29,26 @@ public sealed class StockBalanceService : IStockBalanceService
         bool lowStockOnly,
         int page,
         int pageSize,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? storeRoomId = null,
+        Guid? storeRoomLocationId = null)
     {
         if (categoryId == Guid.Empty)
         {
             throw new ArgumentException(
                 "Category ID cannot be empty.");
+        }
+
+        if (storeRoomId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Store room ID cannot be empty.");
+        }
+
+        if (storeRoomLocationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Store room location ID cannot be empty.");
         }
 
         page = Math.Clamp(page, 1, 1_000_000);
@@ -69,6 +83,10 @@ public sealed class StockBalanceService : IStockBalanceService
                 "InStock cannot be combined with low-stock filtering.");
         }
 
+        search = string.IsNullOrWhiteSpace(search)
+            ? null
+            : search.Trim();
+
         var result = await _repository.GetAllAsync(
             search,
             categoryId,
@@ -76,7 +94,9 @@ public sealed class StockBalanceService : IStockBalanceService
             lowStockOnly,
             page,
             pageSize,
-            cancellationToken);
+            cancellationToken,
+            storeRoomId,
+            storeRoomLocationId);
 
         return new StockBalancePagedResponse
         {
@@ -87,9 +107,10 @@ public sealed class StockBalanceService : IStockBalanceService
         };
     }
 
-    public async Task<StockBalanceResponse?> GetByProductIdAsync(
-        Guid productId,
-        CancellationToken cancellationToken = default)
+    public async Task<StockBalanceResponse?>
+        GetByProductIdAsync(
+            Guid productId,
+            CancellationToken cancellationToken = default)
     {
         if (productId == Guid.Empty)
         {

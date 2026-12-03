@@ -12,7 +12,9 @@ public interface IStockBalanceService
         bool lowStockOnly,
         int page,
         int pageSize,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid? storeRoomId = null,
+        Guid? storeRoomLocationId = null);
 
     Task<StockBalanceResponse?> GetByProductIdAsync(
         Guid productId,

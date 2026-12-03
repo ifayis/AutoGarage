@@ -1,4 +1,5 @@
-﻿
+﻿using AutoGarage.Application.Features.ProductLocations;
+
 namespace AutoGarage.Application.Features.StockBalances;
 
 public sealed class StockBalanceResponse
@@ -15,7 +16,7 @@ public sealed class StockBalanceResponse
 
     public string? Brand { get; set; }
 
-    public string Unit { get; set; } = "Piece";
+    public string Unit { get; set; } = string.Empty;
 
     public int AvailableStock { get; set; }
 
@@ -30,4 +31,9 @@ public sealed class StockBalanceResponse
     public string StockStatus { get; set; } = string.Empty;
 
     public DateTime? LastMovementAt { get; set; }
+
+    public List<ProductLocationResponse> Locations { get; set; } = [];
+
+    public ProductLocationResponse? PrimaryLocation =>
+        Locations.FirstOrDefault(x => x.IsPrimary);
 }

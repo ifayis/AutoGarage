@@ -1,10 +1,10 @@
-﻿
-namespace AutoGarage.Application.Features.Sales;
+﻿namespace AutoGarage.Application.Features.Sales;
 
 public sealed class SaleItemResponse
 {
     public Guid SaleItemId { get; set; }
     public Guid ProductId { get; set; }
+
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
     public string Unit { get; set; } = string.Empty;
@@ -17,4 +17,7 @@ public sealed class SaleItemResponse
     public decimal LineTotal { get; set; }
     public decimal CostOfGoodsSold { get; set; }
     public decimal GrossProfit { get; set; }
+
+    public List<SaleItemCostAllocationResponse> CostAllocations
+    { get; set; } = [];
 }

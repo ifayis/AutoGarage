@@ -25,7 +25,7 @@ public sealed class SaleRepository : ISaleRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 1_000_000);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var query = _context.Sales
@@ -42,31 +42,51 @@ public sealed class SaleRepository : ISaleRepository
         }
 
         if (fromDate.HasValue)
-            query = query.Where(x => x.SaleDate >= fromDate.Value.Date);
+        {
+            query = query.Where(x =>
+                x.SaleDate >= fromDate.Value.Date);
+        }
 
         if (toDate.HasValue)
         {
             var exclusiveEnd = toDate.Value.Date.AddDays(1);
-            query = query.Where(x => x.SaleDate < exclusiveEnd);
+
+            query = query.Where(x =>
+                x.SaleDate < exclusiveEnd);
         }
 
         if (!string.IsNullOrWhiteSpace(status))
         {
             var selectedStatus = status.Trim();
-            query = query.Where(x => x.Status == selectedStatus);
+
+            query = query.Where(x =>
+                x.Status == selectedStatus);
         }
 
-        var totalCount = await query.CountAsync(cancellationToken);
+        var totalCount = await query.CountAsync(
+            cancellationToken);
 
         var items = await query
             .OrderByDescending(x => x.SaleDate)
             .ThenByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.SaleId)
+
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
+
             .Include(x => x.Customer)
+
             .Include(x => x.SaleItems)
                 .ThenInclude(x => x.Product)
+
+            .Include(x => x.SaleItems)
+                .ThenInclude(x => x.CostAllocations)
+                    .ThenInclude(x => x.InventoryLot)
+
             .Include(x => x.Payments)
+
+            .AsSplitQuery()
+
             .ToListAsync(cancellationToken);
 
         return (items, totalCount);
@@ -78,11 +98,24 @@ public sealed class SaleRepository : ISaleRepository
     {
         return await _context.Sales
             .AsNoTracking()
-            .Where(x => x.SaleId == id && !x.IsDeleted)
+
+            .Where(x =>
+                x.SaleId == id &&
+                !x.IsDeleted)
+
             .Include(x => x.Customer)
+
             .Include(x => x.SaleItems)
                 .ThenInclude(x => x.Product)
+
+            .Include(x => x.SaleItems)
+                .ThenInclude(x => x.CostAllocations)
+                    .ThenInclude(x => x.InventoryLot)
+
             .Include(x => x.Payments)
+
+            .AsSplitQuery()
+
             .FirstOrDefaultAsync(cancellationToken);
     }
 

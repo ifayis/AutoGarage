@@ -385,36 +385,89 @@ public sealed class SaleService : ISaleService
         {
             SaleId = sale.SaleId,
             InvoiceNumber = sale.InvoiceNumber,
+
             CustomerId = sale.CustomerId,
             CustomerName = sale.Customer?.CustomerName,
+
             SaleDate = sale.SaleDate,
             CurrencyCode = sale.CurrencyCode,
+
             SubTotal = sale.SubTotal,
             DiscountAmount = sale.DiscountAmount,
             LabourCharge = sale.LabourCharge,
             VATAmount = sale.VATAmount,
             GrandTotal = sale.GrandTotal,
+
             CostOfGoodsSold = sale.CostOfGoodsSold,
             GrossProfit = sale.GrossProfit,
+
             AmountPaid = amountPaid,
+
             Status = sale.Status,
             Notes = sale.Notes,
-            Items = sale.SaleItems.Select(item => new SaleItemResponse
-            {
-                SaleItemId = item.SaleItemId,
-                ProductId = item.ProductId,
-                ProductCode = item.Product?.ProductCode ?? string.Empty,
-                ProductName = item.Product?.ProductName ?? string.Empty,
-                Unit = item.Product?.Unit ?? string.Empty,
-                Quantity = item.Quantity,
-                UnitSellingPrice = item.UnitSellingPrice,
-                DiscountAmount = item.DiscountAmount,
-                VATRate = item.VATRate,
-                VATAmount = item.VATAmount,
-                LineTotal = item.LineTotal,
-                CostOfGoodsSold = item.CostOfGoodsSold,
-                GrossProfit = item.GrossProfit
-            }).ToList()
+
+            Items = sale.SaleItems
+                .Select(item => new SaleItemResponse
+                {
+                    SaleItemId = item.SaleItemId,
+
+                    ProductId = item.ProductId,
+
+                    ProductCode =
+                        item.Product?.ProductCode ?? string.Empty,
+
+                    ProductName =
+                        item.Product?.ProductName ?? string.Empty,
+
+                    Unit =
+                        item.Product?.Unit ?? string.Empty,
+
+                    Quantity = item.Quantity,
+
+                    UnitSellingPrice = item.UnitSellingPrice,
+
+                    DiscountAmount = item.DiscountAmount,
+
+                    VATRate = item.VATRate,
+
+                    VATAmount = item.VATAmount,
+
+                    LineTotal = item.LineTotal,
+
+                    CostOfGoodsSold = item.CostOfGoodsSold,
+
+                    GrossProfit = item.GrossProfit,
+
+                    CostAllocations = item.CostAllocations
+
+                        .OrderBy(x => x.InventoryLot?.ReceivedDate)
+
+                        .ThenBy(x => x.InventoryLotId)
+
+                        .ThenBy(x => x.SaleItemCostAllocationId)
+
+                        .Select(x =>
+                            new SaleItemCostAllocationResponse
+                            {
+                                SaleItemCostAllocationId =
+                                    x.SaleItemCostAllocationId,
+
+                                InventoryLotId =
+                                    x.InventoryLotId,
+
+                                QuantityAllocated =
+                                    x.QuantityAllocated,
+
+                                UnitCost =
+                                    x.UnitCost,
+
+                                TotalCost =
+                                    x.TotalCost
+                            })
+
+                        .ToList()
+                })
+                .ToList()
         };
     }
 }

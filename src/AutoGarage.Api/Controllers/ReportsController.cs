@@ -1,6 +1,7 @@
 ﻿using AutoGarage.Application.Features.Reports.Common;
 using AutoGarage.Application.Features.Reports.Customers;
 using AutoGarage.Application.Features.Reports.Expenses;
+using AutoGarage.Application.Features.Reports.Export;
 using AutoGarage.Application.Features.Reports.Financial;
 using AutoGarage.Application.Features.Reports.Inventory;
 using AutoGarage.Application.Features.Reports.ProductPerformance;
@@ -20,11 +21,14 @@ namespace AutoGarage.Api.Controllers;
 public sealed class ReportsController : ControllerBase
 {
     private readonly IReportService _reportService;
+    private readonly IReportExportService _reportExportService;
 
     public ReportsController(
-        IReportService reportService)
+        IReportService reportService,
+        IReportExportService reportExportService)
     {
         _reportService = reportService;
+        _reportExportService = reportExportService;
     }
 
     [HttpGet("sales")]
@@ -331,6 +335,41 @@ public sealed class ReportsController : ControllerBase
                         cancellationToken);
 
             return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+    // =====================================================
+    // EXPORT REPORT
+    // =====================================================
+
+    [HttpGet("export/{reportType}")]
+    [ResponseCache(
+        NoStore = true,
+        Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> ExportReport(
+        [FromRoute] string reportType,
+        [FromQuery] ReportExportRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result =
+                await _reportExportService.ExportAsync(
+                    reportType,
+                    request,
+                    cancellationToken);
+
+            return File(
+                result.Content,
+                result.ContentType,
+                result.FileName);
         }
         catch (ArgumentException ex)
         {

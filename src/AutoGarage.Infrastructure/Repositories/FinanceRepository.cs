@@ -702,6 +702,11 @@ public sealed class FinanceRepository : IFinanceRepository
         Func<Task<T>> action,
         CancellationToken cancellationToken)
     {
+        if (_db.Database.CurrentTransaction != null)
+        {
+            return await action();
+        }
+
         var strategy = _db.Database.CreateExecutionStrategy();
 
         return await strategy.ExecuteAsync(async () =>

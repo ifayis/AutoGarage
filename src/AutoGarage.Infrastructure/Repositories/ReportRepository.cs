@@ -33,6 +33,14 @@ public sealed class ReportRepository : IReportRepository
         Func<Task<T>> action,
         CancellationToken cancellationToken)
     {
+        // Reuse an existing transaction when called
+        // by the report export service.
+
+        if (_context.Database.CurrentTransaction != null)
+        {
+            return await action();
+        }
+
         var strategy =
             _context.Database.CreateExecutionStrategy();
 

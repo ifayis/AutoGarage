@@ -251,6 +251,261 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.ToTable("Customers");
                 });
 
+            modelBuilder.Entity("AutoGarage.Domain.Entities.Expense", b =>
+                {
+                    b.Property<Guid>("ExpenseId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)")
+                        .HasDefaultValue("OMR");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<Guid>("ExpenseCategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpenseDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<decimal>("RecoverableVATAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("ReferenceNumber")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("VATAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal>("VATRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.HasKey("ExpenseId");
+
+                    b.HasIndex("IsDeleted", "ExpenseDate")
+                        .HasDatabaseName("IX_Expenses_IsDeleted_ExpenseDate");
+
+                    b.HasIndex("ExpenseCategoryId", "IsDeleted", "ExpenseDate")
+                        .HasDatabaseName("IX_Expenses_Category_Deleted_Date");
+
+                    b.ToTable("Expenses", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_Expenses_Amount", "[Amount] > 0");
+
+                            t.HasCheckConstraint("CK_Expenses_CurrencyCode", "[CurrencyCode] = 'OMR'");
+
+                            t.HasCheckConstraint("CK_Expenses_PaymentMethod", "[PaymentMethod] IN ('Cash', 'Card', 'Bank Transfer', 'Other')");
+
+                            t.HasCheckConstraint("CK_Expenses_RecoverableVATAmount", "[RecoverableVATAmount] >= 0 AND [RecoverableVATAmount] <= [VATAmount]");
+
+                            t.HasCheckConstraint("CK_Expenses_TotalAmount", "[TotalAmount] = [Amount] + [VATAmount]");
+
+                            t.HasCheckConstraint("CK_Expenses_VATAmount", "[VATAmount] >= 0");
+
+                            t.HasCheckConstraint("CK_Expenses_VATRate", "[VATRate] >= 0 AND [VATRate] <= 100");
+                        });
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.ExpenseCategory", b =>
+                {
+                    b.Property<Guid>("ExpenseCategoryId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CategoryName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("ExpenseCategoryId");
+
+                    b.HasIndex("CategoryName")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ExpenseCategories_CategoryName");
+
+                    b.ToTable("ExpenseCategories", "dbo");
+
+                    b.HasData(
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000001"),
+                            CategoryName = "Rent",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000002"),
+                            CategoryName = "Electricity",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000003"),
+                            CategoryName = "Water",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000004"),
+                            CategoryName = "Internet & Telephone",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000005"),
+                            CategoryName = "Salaries & Wages",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000006"),
+                            CategoryName = "Transportation",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000007"),
+                            CategoryName = "Fuel",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000008"),
+                            CategoryName = "Maintenance & Repairs",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000009"),
+                            CategoryName = "Office Supplies",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000010"),
+                            CategoryName = "Marketing & Advertising",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000011"),
+                            CategoryName = "Bank Charges",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000012"),
+                            CategoryName = "Cleaning",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            ExpenseCategoryId = new Guid("10000000-0000-4000-8000-000000000013"),
+                            CategoryName = "Other Expenses",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            IsDeleted = false,
+                            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        });
+                });
+
             modelBuilder.Entity("AutoGarage.Domain.Entities.InventoryLot", b =>
                 {
                     b.Property<Guid>("InventoryLotId")
@@ -625,6 +880,54 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.HasIndex("PurchaseId");
 
                     b.ToTable("PurchaseItems");
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.PurchasePayment", b =>
+                {
+                    b.Property<Guid>("PurchasePaymentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("PaidAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("PurchasePaymentId");
+
+                    b.HasIndex("PaidAt")
+                        .HasDatabaseName("IX_PurchasePayments_PaidAt");
+
+                    b.HasIndex("PurchaseId", "PaidAt")
+                        .HasDatabaseName("IX_PurchasePayments_PurchaseId_PaidAt");
+
+                    b.ToTable("PurchasePayments", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_PurchasePayments_Amount", "[Amount] > 0");
+
+                            t.HasCheckConstraint("CK_PurchasePayments_PaymentMethod", "[PaymentMethod] IN ('Cash', 'Card', 'Bank Transfer', 'Other')");
+                        });
                 });
 
             modelBuilder.Entity("AutoGarage.Domain.Entities.Sale", b =>
@@ -1153,6 +1456,17 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.ToTable("VatSettings");
                 });
 
+            modelBuilder.Entity("AutoGarage.Domain.Entities.Expense", b =>
+                {
+                    b.HasOne("AutoGarage.Domain.Entities.ExpenseCategory", "ExpenseCategory")
+                        .WithMany("Expenses")
+                        .HasForeignKey("ExpenseCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ExpenseCategory");
+                });
+
             modelBuilder.Entity("AutoGarage.Domain.Entities.InventoryLot", b =>
                 {
                     b.HasOne("AutoGarage.Domain.Entities.Product", "Product")
@@ -1241,6 +1555,17 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Product");
+
+                    b.Navigation("Purchase");
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.PurchasePayment", b =>
+                {
+                    b.HasOne("AutoGarage.Domain.Entities.Purchase", "Purchase")
+                        .WithMany("Payments")
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Purchase");
                 });
@@ -1350,6 +1675,11 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Navigation("Products");
                 });
 
+            modelBuilder.Entity("AutoGarage.Domain.Entities.ExpenseCategory", b =>
+                {
+                    b.Navigation("Expenses");
+                });
+
             modelBuilder.Entity("AutoGarage.Domain.Entities.InventoryLot", b =>
                 {
                     b.Navigation("CostAllocations");
@@ -1372,6 +1702,8 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("AutoGarage.Domain.Entities.Purchase", b =>
                 {
+                    b.Navigation("Payments");
+
                     b.Navigation("PurchaseItems");
                 });
 

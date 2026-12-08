@@ -36,4 +36,7 @@ public class Purchase
 
     public ICollection<PurchaseItem> PurchaseItems { get; set; }
         = new List<PurchaseItem>();
+
+    public ICollection<PurchasePayment> Payments { get; set; }
+    = new List<PurchasePayment>();
 }

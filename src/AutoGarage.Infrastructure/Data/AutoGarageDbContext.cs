@@ -1,5 +1,6 @@
 ﻿
 using AutoGarage.Domain.Entities;
+using AutoGarage.Infrastructure.Data.Seeds;
 using Microsoft.EntityFrameworkCore;
 
 namespace AutoGarage.Infrastructure.Data;
@@ -36,8 +37,10 @@ public sealed class AutoGarageDbContext : DbContext
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
     public DbSet<VatSettings> VatSettings => Set<VatSettings>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
-    public DbSet<StoreRoomLocation> StoreRoomLocations
-        => Set<StoreRoomLocation>();
+    public DbSet<ExpenseCategory> ExpenseCategories => Set<ExpenseCategory>();
+    public DbSet<Expense> Expenses => Set<Expense>();
+    public DbSet<PurchasePayment> PurchasePayments => Set<PurchasePayment>();
+    public DbSet<StoreRoomLocation> StoreRoomLocations => Set<StoreRoomLocation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -407,5 +410,185 @@ public sealed class AutoGarageDbContext : DbContext
             e.Property(x => x.UnitCost).HasPrecision(18, 3);
             e.Property(x => x.TotalCost).HasPrecision(18, 3);
         });
+
+        // Expense categories
+        modelBuilder.Entity<ExpenseCategory>(e =>
+        {
+            e.ToTable("ExpenseCategories", "dbo");
+
+            e.HasKey(x => x.ExpenseCategoryId);
+
+            e.Property(x => x.ExpenseCategoryId)
+                .ValueGeneratedOnAdd();
+
+            e.Property(x => x.CategoryName)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            e.Property(x => x.IsActive)
+                .HasDefaultValue(true);
+
+            e.Property(x => x.IsDeleted)
+                .HasDefaultValue(false);
+
+            e.HasIndex(x => x.CategoryName)
+                .IsUnique()
+                .HasDatabaseName(
+                    "UQ_ExpenseCategories_CategoryName");
+
+            e.HasMany(x => x.Expenses)
+                .WithOne(x => x.ExpenseCategory)
+                .HasForeignKey(x => x.ExpenseCategoryId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Expenses
+        modelBuilder.Entity<Expense>(e =>
+        {
+            e.ToTable("Expenses", "dbo", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_Expenses_Amount",
+                    "[Amount] > 0");
+
+                table.HasCheckConstraint(
+                    "CK_Expenses_VATRate",
+                    "[VATRate] >= 0 AND [VATRate] <= 100");
+
+                table.HasCheckConstraint(
+                    "CK_Expenses_VATAmount",
+                    "[VATAmount] >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_Expenses_RecoverableVATAmount",
+                    "[RecoverableVATAmount] >= 0 AND " +
+                    "[RecoverableVATAmount] <= [VATAmount]");
+
+                table.HasCheckConstraint(
+                    "CK_Expenses_TotalAmount",
+                    "[TotalAmount] = [Amount] + [VATAmount]");
+
+                table.HasCheckConstraint(
+                    "CK_Expenses_PaymentMethod",
+                    "[PaymentMethod] IN " +
+                    "('Cash', 'Card', 'Bank Transfer', 'Other')");
+
+                table.HasCheckConstraint(
+                    "CK_Expenses_CurrencyCode",
+                    "[CurrencyCode] = 'OMR'");
+            });
+
+            e.HasKey(x => x.ExpenseId);
+
+            e.Property(x => x.ExpenseId)
+                .ValueGeneratedOnAdd();
+
+            e.Property(x => x.Description)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            e.Property(x => x.CurrencyCode)
+                .HasMaxLength(3)
+                .IsRequired()
+                .HasDefaultValue("OMR");
+
+            e.Property(x => x.Amount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.VATRate)
+                .HasPrecision(5, 2);
+
+            e.Property(x => x.VATAmount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.RecoverableVATAmount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.TotalAmount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.PaymentMethod)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            e.Property(x => x.ReferenceNumber)
+                .HasMaxLength(150);
+
+            e.Property(x => x.Notes)
+                .HasMaxLength(1000);
+
+            e.Property(x => x.IsDeleted)
+                .HasDefaultValue(false);
+
+            e.HasIndex(x => new
+            {
+                x.IsDeleted,
+                x.ExpenseDate
+            })
+            .HasDatabaseName(
+                "IX_Expenses_IsDeleted_ExpenseDate");
+
+            e.HasIndex(x => new
+            {
+                x.ExpenseCategoryId,
+                x.IsDeleted,
+                x.ExpenseDate
+            })
+            .HasDatabaseName(
+                "IX_Expenses_Category_Deleted_Date");
+        });
+
+        // Purchase payments
+        modelBuilder.Entity<PurchasePayment>(e =>
+        {
+            e.ToTable("PurchasePayments", "dbo", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_PurchasePayments_Amount",
+                    "[Amount] > 0");
+
+                table.HasCheckConstraint(
+                    "CK_PurchasePayments_PaymentMethod",
+                    "[PaymentMethod] IN " +
+                    "('Cash', 'Card', 'Bank Transfer', 'Other')");
+            });
+
+            e.HasKey(x => x.PurchasePaymentId);
+
+            e.Property(x => x.PurchasePaymentId)
+                .ValueGeneratedOnAdd();
+
+            e.Property(x => x.Amount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.PaymentMethod)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            e.Property(x => x.PaymentReference)
+                .HasMaxLength(150);
+
+            e.Property(x => x.Notes)
+                .HasMaxLength(1000);
+
+            e.HasOne(x => x.Purchase)
+                .WithMany(x => x.Payments)
+                .HasForeignKey(x => x.PurchaseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(x => new
+            {
+                x.PurchaseId,
+                x.PaidAt
+            })
+            .HasDatabaseName(
+                "IX_PurchasePayments_PurchaseId_PaidAt");
+
+            e.HasIndex(x => x.PaidAt)
+                .HasDatabaseName(
+                    "IX_PurchasePayments_PaidAt");
+        });
+
+        ExpenseCategorySeed.Seed(modelBuilder);
     }
 }

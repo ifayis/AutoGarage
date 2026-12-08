@@ -1,4 +1,6 @@
 using AutoGarage.Application.Features.Customers;
+using AutoGarage.Application.Features.ExpenseCategories;
+using AutoGarage.Application.Features.Expenses;
 using AutoGarage.Application.Features.Purchases;
 using AutoGarage.Application.Features.Sales;
 using AutoGarage.Application.Features.StockBalances;
@@ -87,6 +89,10 @@ builder.Services.AddScoped<IStoreRoomLocationRepository, StoreRoomLocationReposi
 builder.Services.AddScoped<IStoreRoomLocationService, StoreRoomLocationService>();
 builder.Services.AddScoped<IProductLocationRepository, ProductLocationRepository>();
 builder.Services.AddScoped<IProductLocationService, ProductLocationService>();
+builder.Services.AddScoped<IExpenseCategoryRepository, ExpenseCategoryRepository>();
+builder.Services.AddScoped<IExpenseCategoryService, ExpenseCategoryService>();
+builder.Services.AddScoped<IExpenseRepository, ExpenseRepository>();
+builder.Services.AddScoped<IExpenseService, ExpenseService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

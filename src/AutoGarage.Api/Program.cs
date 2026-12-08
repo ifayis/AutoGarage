@@ -1,4 +1,5 @@
 using AutoGarage.Application.Features.Customers;
+using AutoGarage.Application.Features.Dashboard;
 using AutoGarage.Application.Features.ExpenseCategories;
 using AutoGarage.Application.Features.Expenses;
 using AutoGarage.Application.Features.Finance;
@@ -102,6 +103,8 @@ builder.Services.AddScoped<IPayableRepository, PayableRepository>();
 builder.Services.AddScoped<IPayableService, PayableService>();
 builder.Services.AddScoped<IFinanceRepository, FinanceRepository>();
 builder.Services.AddScoped<IFinanceService, FinanceService>();
+builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
+builder.Services.AddScoped<IDashboardService, DashboardService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

@@ -24,7 +24,7 @@ public sealed class PurchaseService : IPurchaseService
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 1000000);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         if (fromDate.HasValue && toDate.HasValue &&
@@ -204,40 +204,6 @@ public sealed class PurchaseService : IPurchaseService
         return Map(saved);
     }
 
-    private static PurchaseResponse Map(Purchase purchase)
-    {
-        return new PurchaseResponse
-        {
-            PurchaseId = purchase.PurchaseId,
-            PurchaseNumber = purchase.PurchaseNumber,
-            SupplierId = purchase.SupplierId,
-            SupplierName = purchase.Supplier?.CompanyName ?? string.Empty,
-            PurchaseDate = purchase.PurchaseDate,
-            CurrencyCode = purchase.CurrencyCode,
-            SubTotal = purchase.SubTotal,
-            DiscountAmount = purchase.DiscountAmount,
-            VATAmount = purchase.VATAmount,
-            GrandTotal = purchase.GrandTotal,
-            Notes = purchase.Notes,
-            Status = purchase.Status,
-            Items = purchase.PurchaseItems
-                .Select(item => new PurchaseItemResponse
-                {
-                    PurchaseItemId = item.PurchaseItemId,
-                    ProductId = item.ProductId,
-                    ProductCode = item.Product?.ProductCode ?? string.Empty,
-                    ProductName = item.Product?.ProductName ?? string.Empty,
-                    Unit = item.Product?.Unit ?? string.Empty,
-                    Quantity = item.Quantity,
-                    UnitCost = item.UnitCost,
-                    VATRate = item.VATRate,
-                    VATAmount = item.VATAmount,
-                    LineTotal = item.LineTotal
-                })
-                .ToList()
-        };
-    }
-
     public async Task<PurchaseResponse?> UpdateAsync(
     Guid id,
     PurchaseUpdateRequest request,
@@ -364,6 +330,110 @@ public sealed class PurchaseService : IPurchaseService
         return purchase is null ? null : Map(purchase);
     }
 
+    public async Task<PurchaseResponse?> AddPaymentAsync(
+    Guid purchaseId,
+    PurchasePaymentRequest request,
+    CancellationToken cancellationToken = default)
+    {
+        if (purchaseId == Guid.Empty)
+            throw new ArgumentException(
+                "Invalid purchase ID.");
+
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.Amount <= 0m)
+            throw new ArgumentException(
+                "Payment amount must be greater than zero.");
+
+        if (request.Amount > 999999999999999.999m)
+            throw new ArgumentException(
+                "Payment amount exceeds the supported limit.");
+
+        if (RoundMoney(request.Amount) != request.Amount)
+        {
+            throw new ArgumentException(
+                "Payment amount cannot exceed three decimal places.");
+        }
+
+        var paymentMethod = NormalizePaymentMethod(
+            request.PaymentMethod);
+
+        var paymentReference = Clean(
+            request.PaymentReference);
+
+        var notes = Clean(request.Notes);
+
+        if (paymentReference?.Length > 150)
+        {
+            throw new ArgumentException(
+                "Payment reference cannot exceed 150 characters.");
+        }
+
+        if (notes?.Length > 1000)
+        {
+            throw new ArgumentException(
+                "Notes cannot exceed 1000 characters.");
+        }
+
+        var now = DateTime.UtcNow;
+
+        var paidAt = request.PaidAt?.UtcDateTime ?? now;
+
+        if (paidAt > now)
+        {
+            throw new ArgumentException(
+                "Payment date cannot be in the future.");
+        }
+
+        var payment = new PurchasePayment
+        {
+            PurchasePaymentId = Guid.NewGuid(),
+
+            PurchaseId = purchaseId,
+
+            Amount = request.Amount,
+
+            PaymentMethod = paymentMethod,
+
+            PaymentReference = paymentReference,
+
+            PaidAt = paidAt,
+
+            Notes = notes,
+
+            CreatedAt = now
+        };
+
+        var purchase = await _repository.AddPaymentAsync(
+            purchaseId,
+            payment,
+            cancellationToken);
+
+        return purchase is null
+            ? null
+            : Map(purchase);
+    }
+
+    public async Task<IReadOnlyList<PurchasePaymentResponse>?>
+    GetPaymentsAsync(
+        Guid purchaseId,
+        CancellationToken cancellationToken = default)
+    {
+        if (purchaseId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Invalid purchase ID.");
+        }
+
+        var payments = await _repository.GetPaymentsAsync(
+            purchaseId,
+            cancellationToken);
+
+        return payments is null
+            ? null
+            : payments.Select(MapPayment).ToList();
+    }
+
     public async Task<bool> DeleteAsync(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -397,5 +467,124 @@ public sealed class PurchaseService : IPurchaseService
         return string.IsNullOrWhiteSpace(value)
             ? null
             : value.Trim();
+    }
+
+    private static string NormalizePaymentMethod(
+    string? paymentMethod)
+    {
+        if (string.IsNullOrWhiteSpace(paymentMethod))
+        {
+            throw new ArgumentException(
+                "Payment method is required.");
+        }
+
+        return paymentMethod.Trim().ToUpperInvariant() switch
+        {
+            "CASH" => "Cash",
+
+            "CARD" => "Card",
+
+            "BANK TRANSFER" => "Bank Transfer",
+
+            "OTHER" => "Other",
+
+            _ => throw new ArgumentException(
+                "Payment method must be Cash, Card, " +
+                "Bank Transfer or Other.")
+        };
+    }
+
+    private static PurchasePaymentResponse MapPayment(
+    PurchasePayment payment)
+    {
+        return new PurchasePaymentResponse
+        {
+            PurchasePaymentId = payment.PurchasePaymentId,
+
+            PurchaseId = payment.PurchaseId,
+
+            Amount = payment.Amount,
+
+            PaymentMethod = payment.PaymentMethod,
+
+            PaymentReference = payment.PaymentReference,
+
+            PaidAt = DateTime.SpecifyKind(
+                payment.PaidAt,
+                DateTimeKind.Utc),
+
+            Notes = payment.Notes,
+
+            CreatedAt = DateTime.SpecifyKind(
+                payment.CreatedAt,
+                DateTimeKind.Utc)
+        };
+    }
+
+
+    private static PurchaseResponse Map(Purchase purchase)
+    {
+        return new PurchaseResponse
+        {
+            PurchaseId = purchase.PurchaseId,
+
+            PurchaseNumber = purchase.PurchaseNumber,
+
+            SupplierId = purchase.SupplierId,
+
+            SupplierName =
+                purchase.Supplier?.CompanyName ?? string.Empty,
+
+            PurchaseDate = purchase.PurchaseDate,
+
+            CurrencyCode = purchase.CurrencyCode,
+
+            SubTotal = purchase.SubTotal,
+
+            DiscountAmount = purchase.DiscountAmount,
+
+            VATAmount = purchase.VATAmount,
+
+            GrandTotal = purchase.GrandTotal,
+
+            Notes = purchase.Notes,
+
+            Status = purchase.Status,
+
+            Items = purchase.PurchaseItems
+                .Select(item => new PurchaseItemResponse
+                {
+                    PurchaseItemId = item.PurchaseItemId,
+
+                    ProductId = item.ProductId,
+
+                    ProductCode =
+                        item.Product?.ProductCode ?? string.Empty,
+
+                    ProductName =
+                        item.Product?.ProductName ?? string.Empty,
+
+                    Unit =
+                        item.Product?.Unit ?? string.Empty,
+
+                    Quantity = item.Quantity,
+
+                    UnitCost = item.UnitCost,
+
+                    VATRate = item.VATRate,
+
+                    VATAmount = item.VATAmount,
+
+                    LineTotal = item.LineTotal
+                })
+                .ToList(),
+
+            Payments = purchase.Payments
+                .OrderByDescending(x => x.PaidAt)
+                .ThenByDescending(x => x.CreatedAt)
+                .ThenByDescending(x => x.PurchasePaymentId)
+                .Select(MapPayment)
+                .ToList()
+        };
     }
 }

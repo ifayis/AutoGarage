@@ -1,4 +1,3 @@
-
 using AutoGarage.Domain.Entities;
 
 namespace AutoGarage.Application.Interfaces.Repositories;
@@ -41,5 +40,14 @@ public interface IPurchaseRepository
 
     Task<bool> RestoreAsync(
         Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<Purchase?> AddPaymentAsync(
+        Guid purchaseId,
+        PurchasePayment payment,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<PurchasePayment>?> GetPaymentsAsync(
+        Guid purchaseId,
         CancellationToken cancellationToken = default);
 }

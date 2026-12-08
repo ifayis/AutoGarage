@@ -111,6 +111,76 @@ public sealed class PurchasesController : ControllerBase
         }
     }
 
+    [HttpPost("{id:guid}/payments")]
+    [ProducesResponseType(
+    typeof(PurchaseResponse),
+    StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PurchaseResponse>> AddPayment(
+    Guid id,
+    [FromBody] PurchasePaymentRequest request,
+    CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _purchaseService.AddPaymentAsync(
+                id,
+                request,
+                cancellationToken);
+
+            return result is null
+                ? NotFound()
+                : Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+    [HttpGet("{id:guid}/payments")]
+    [ProducesResponseType(
+    typeof(IReadOnlyList<PurchasePaymentResponse>),
+    StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<
+    ActionResult<IReadOnlyList<PurchasePaymentResponse>>>
+    GetPayments(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _purchaseService.GetPaymentsAsync(
+                id,
+                cancellationToken);
+
+            return result is null
+                ? NotFound()
+                : Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(
         Guid id,

@@ -25,7 +25,7 @@ public sealed class PurchaseRepository : IPurchaseRepository
             int pageSize,
             CancellationToken cancellationToken = default)
     {
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 1000000);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         IQueryable<Purchase> query = _db.Purchases
@@ -52,25 +52,33 @@ public sealed class PurchaseRepository : IPurchaseRepository
         if (fromDate.HasValue)
         {
             var start = fromDate.Value.Date;
-            query = query.Where(x => x.PurchaseDate >= start);
+
+            query = query.Where(
+                x => x.PurchaseDate >= start);
         }
 
         if (toDate.HasValue)
         {
             var endExclusive = toDate.Value.Date.AddDays(1);
-            query = query.Where(x => x.PurchaseDate < endExclusive);
+
+            query = query.Where(
+                x => x.PurchaseDate < endExclusive);
         }
 
-        var totalCount = await query.CountAsync(cancellationToken);
+        var totalCount = await query.CountAsync(
+            cancellationToken);
 
         var items = await query
             .OrderByDescending(x => x.PurchaseDate)
             .ThenByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.PurchaseId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Include(x => x.Supplier)
             .Include(x => x.PurchaseItems)
                 .ThenInclude(x => x.Product)
+            .Include(x => x.Payments)
+            .AsSplitQuery()
             .ToListAsync(cancellationToken);
 
         return (items, totalCount);
@@ -82,10 +90,14 @@ public sealed class PurchaseRepository : IPurchaseRepository
     {
         return await _db.Purchases
             .AsNoTracking()
-            .Where(x => x.PurchaseId == id && !x.IsDeleted)
+            .Where(x =>
+                x.PurchaseId == id &&
+                !x.IsDeleted)
             .Include(x => x.Supplier)
             .Include(x => x.PurchaseItems)
                 .ThenInclude(x => x.Product)
+            .Include(x => x.Payments)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -150,6 +162,17 @@ public sealed class PurchaseRepository : IPurchaseRepository
             if (purchase.Status != "Received")
                 throw new InvalidOperationException(
                     "Only received purchases can be updated.");
+            var hasPayments = await _db.PurchasePayments
+                   .AnyAsync(
+                    x => x.PurchaseId == id,
+                    cancellationToken);
+
+            if (hasPayments)
+            {
+                throw new InvalidOperationException(
+                    "This purchase cannot be updated because " +
+                    "supplier payments have already been recorded.");
+            }
 
             var supplierExists = await _db.Suppliers.AnyAsync(
                 x => x.SupplierId == updatedPurchase.SupplierId
@@ -296,6 +319,8 @@ public sealed class PurchaseRepository : IPurchaseRepository
                 .Include(x => x.Supplier)
                 .Include(x => x.PurchaseItems)
                     .ThenInclude(x => x.Product)
+                .Include(x => x.Payments)
+                .AsSplitQuery()
                 .FirstOrDefaultAsync(
                     x => x.PurchaseId == id,
                     cancellationToken);
@@ -305,6 +330,134 @@ public sealed class PurchaseRepository : IPurchaseRepository
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+    }
+
+    public async Task<Purchase?> AddPaymentAsync(
+    Guid purchaseId,
+    PurchasePayment payment,
+    CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(payment);
+
+        if (purchaseId == Guid.Empty)
+            throw new ArgumentException(
+                "Invalid purchase ID.");
+
+        if (payment.Amount <= 0m)
+            throw new ArgumentException(
+                "Payment amount must be greater than zero.");
+
+        if (decimal.Round(payment.Amount, 3) != payment.Amount)
+            throw new ArgumentException(
+                "Payment amount cannot exceed three decimal places.");
+
+        await using (var transaction =
+            await _db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable,
+                cancellationToken))
+        {
+            try
+            {
+                var purchase = await _db.Purchases
+                    .AsNoTracking()
+                    .Where(x =>
+                        x.PurchaseId == purchaseId &&
+                        !x.IsDeleted)
+                    .Select(x => new
+                    {
+                        x.PurchaseId,
+                        x.GrandTotal,
+                        x.Status,
+                        x.PurchaseDate
+                    })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (purchase is null)
+                    return null;
+
+                if (purchase.Status != "Received")
+                {
+                    throw new InvalidOperationException(
+                        "Payments can only be recorded for received purchases.");
+                }
+
+                if (payment.PaidAt < purchase.PurchaseDate)
+                {
+                    throw new ArgumentException(
+                        "Payment date cannot be earlier than the purchase date.");
+                }
+
+                var amountPaid = await _db.PurchasePayments
+                    .Where(x => x.PurchaseId == purchaseId)
+                    .SumAsync(
+                        x => (decimal?)x.Amount,
+                        cancellationToken) ?? 0m;
+
+                var balanceDue =
+                    purchase.GrandTotal - amountPaid;
+
+                if (balanceDue <= 0m)
+                {
+                    throw new InvalidOperationException(
+                        "This purchase has already been fully paid.");
+                }
+
+                if (payment.Amount > balanceDue)
+                {
+                    throw new InvalidOperationException(
+                        $"Payment exceeds the outstanding balance of " +
+                        $"{balanceDue:F3} OMR.");
+                }
+
+                if (payment.PurchasePaymentId == Guid.Empty)
+                {
+                    payment.PurchasePaymentId = Guid.NewGuid();
+                }
+
+                payment.PurchaseId = purchaseId;
+
+                _db.PurchasePayments.Add(payment);
+
+                await _db.SaveChangesAsync(cancellationToken);
+
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch
+            {
+                await transaction.RollbackAsync(
+                    CancellationToken.None);
+
+                throw;
+            }
+        }
+
+        return await GetByIdAsync(
+            purchaseId,
+            cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<PurchasePayment>?>
+    GetPaymentsAsync(
+        Guid purchaseId,
+        CancellationToken cancellationToken = default)
+    {
+        var purchaseExists = await _db.Purchases
+            .AsNoTracking()
+            .AnyAsync(
+                x => x.PurchaseId == purchaseId &&
+                     !x.IsDeleted,
+                cancellationToken);
+
+        if (!purchaseExists)
+            return null;
+
+        return await _db.PurchasePayments
+            .AsNoTracking()
+            .Where(x => x.PurchaseId == purchaseId)
+            .OrderByDescending(x => x.PaidAt)
+            .ThenByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.PurchasePaymentId)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<bool> DeleteAsync(
@@ -326,6 +479,18 @@ public sealed class PurchaseRepository : IPurchaseRepository
 
             if (purchase is null)
                 return false;
+
+            var hasPayments = await _db.PurchasePayments
+                .AnyAsync(
+                    x => x.PurchaseId == id,
+                    cancellationToken);
+
+            if (hasPayments)
+            {
+                throw new InvalidOperationException(
+                    "This purchase cannot be deleted because " +
+                    "supplier payments have already been recorded.");
+            }
 
             var lots = purchase.PurchaseItems
                 .SelectMany(x => x.InventoryLots)
@@ -584,8 +749,6 @@ public sealed class PurchaseRepository : IPurchaseRepository
 
             var now = DateTime.UtcNow;
 
-            // Add the purchase graph so the purchase and its items are saved
-            // together with all inventory records in this transaction.
             _db.Purchases.Add(purchase);
 
             foreach (var item in purchase.PurchaseItems)
@@ -687,7 +850,6 @@ public sealed class PurchaseRepository : IPurchaseRepository
             await _db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
-            // Return the saved purchase with its related data.
             return await _db.Purchases
                 .AsNoTracking()
                 .Where(x =>
@@ -696,6 +858,8 @@ public sealed class PurchaseRepository : IPurchaseRepository
                 .Include(x => x.Supplier)
                 .Include(x => x.PurchaseItems)
                     .ThenInclude(x => x.Product)
+                .Include(x => x.Payments)
+                .AsSplitQuery()
                 .FirstOrDefaultAsync(cancellationToken);
         }
         catch

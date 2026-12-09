@@ -1,4 +1,5 @@
 ﻿using AutoGarage.Application.Features.Settings.Company;
+using AutoGarage.Application.Features.Settings.Invoice;
 using AutoGarage.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,21 +19,25 @@ public sealed class SettingsController : ControllerBase
 
     private readonly ICompanySettingsService
         _companySettingsService;
-
     private readonly ICompanyLogoService
         _companyLogoService;
+    private readonly IInvoiceSettingsService
+        _invoiceSettingsService;
 
     public SettingsController(
         ICompanySettingsService companySettingsService,
-        ICompanyLogoService companyLogoService)
+        ICompanyLogoService companyLogoService,
+        IInvoiceSettingsService invoiceSettingsService)
     {
         _companySettingsService =
             companySettingsService;
 
         _companyLogoService =
             companyLogoService;
-    }
 
+        _invoiceSettingsService =
+            invoiceSettingsService;
+    }
 
     [HttpGet("company")]
     public async Task<IActionResult> GetCompanySettings(
@@ -154,4 +159,39 @@ public sealed class SettingsController : ControllerBase
 
         return NoContent();
     }
+
+    [HttpGet("invoice")]
+    public async Task<IActionResult> GetInvoiceSettings(
+        CancellationToken cancellationToken = default)
+    {
+        var result =
+            await _invoiceSettingsService.GetAsync(
+                cancellationToken);
+
+        return Ok(result);
+    }
+
+    [HttpPut("invoice")]
+    public async Task<IActionResult> UpdateInvoiceSettings(
+        [FromBody] UpdateInvoiceSettingsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result =
+                await _invoiceSettingsService.UpdateAsync(
+                    request,
+                    cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
 }

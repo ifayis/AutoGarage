@@ -1,6 +1,7 @@
 ﻿using AutoGarage.Application.Features.Settings.Invoice;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Services;
+using AutoGarage.Domain.Constants;
 using AutoGarage.Domain.Entities;
 
 namespace AutoGarage.Infrastructure.Services;
@@ -10,23 +11,23 @@ public sealed class InvoiceSettingsService
 {
     private readonly IInvoiceSettingsRepository _repository;
 
+    private readonly INumberSequenceRepository _numberSequenceRepository;
+
     private static readonly string[] SupportedPaperSizes =
     {
-        "A4",
-        "A5",
-        "80mm",
-        "58mm"
-    };
+    "A4",
+    "A5",
+    "80mm",
+    "58mm"
+};
 
     public InvoiceSettingsService(
-        IInvoiceSettingsRepository repository)
+        IInvoiceSettingsRepository repository,
+        INumberSequenceRepository numberSequenceRepository)
     {
         _repository = repository;
+        _numberSequenceRepository = numberSequenceRepository;
     }
-
-    // =====================================================
-    // GET INVOICE SETTINGS
-    // =====================================================
 
     public async Task<InvoiceSettingsResponse> GetAsync(
         CancellationToken cancellationToken = default)
@@ -34,17 +35,13 @@ public sealed class InvoiceSettingsService
         var settings = await _repository.GetAsync(
             cancellationToken);
 
-        if (settings == null)
-        {
-            settings = new InvoiceSettings();
-        }
+        settings ??= new InvoiceSettings();
 
-        return MapResponse(settings);
+        var invoicePrefix = await GetInvoicePrefixAsync(
+            cancellationToken);
+
+        return MapResponse(settings, invoicePrefix);
     }
-
-    // =====================================================
-    // UPDATE INVOICE SETTINGS
-    // =====================================================
 
     public async Task<InvoiceSettingsResponse> UpdateAsync(
         UpdateInvoiceSettingsRequest request,
@@ -78,9 +75,6 @@ public sealed class InvoiceSettingsService
             throw new ArgumentException(
                 "Print copies must be between 1 and 5.");
         }
-
-        // Until tax invoice rules are integrated,
-        // prevent disabling VAT information.
 
         if (!request.ShowVAT)
         {
@@ -145,15 +139,32 @@ public sealed class InvoiceSettingsService
             },
             cancellationToken);
 
-        return MapResponse(settings);
+        var invoicePrefix = await GetInvoicePrefixAsync(
+            cancellationToken);
+
+        return MapResponse(settings, invoicePrefix);
     }
 
-    // =====================================================
-    // RESPONSE MAPPING
-    // =====================================================
+    private async Task<string> GetInvoicePrefixAsync(
+    CancellationToken cancellationToken)
+    {
+        var sequences =
+            await _numberSequenceRepository.GetAllAsync(
+                cancellationToken);
+
+        var salesSequence = sequences.SingleOrDefault(x =>
+            string.Equals(
+                x.SequenceName,
+                NumberSequenceNames.SalesInvoice,
+                StringComparison.OrdinalIgnoreCase));
+
+        return salesSequence?.Prefix
+            ?? NumberSequenceNames.DefaultSalesPrefix;
+    }
 
     private static InvoiceSettingsResponse MapResponse(
-        InvoiceSettings settings)
+        InvoiceSettings settings,
+        string invoicePrefix)
     {
         return new InvoiceSettingsResponse
         {
@@ -164,7 +175,7 @@ public sealed class InvoiceSettingsService
                 settings.InvoiceTitle,
 
             InvoicePrefix =
-                settings.InvoicePrefix,
+                invoicePrefix,
 
             PaperSize =
                 settings.PaperSize,
@@ -222,10 +233,6 @@ public sealed class InvoiceSettingsService
                 settings.UpdatedAt
         };
     }
-
-    // =====================================================
-    // VALIDATION HELPERS
-    // =====================================================
 
     private static string NormalizePaperSize(
         string? paperSize)

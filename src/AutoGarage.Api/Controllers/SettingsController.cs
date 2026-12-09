@@ -1,0 +1,157 @@
+﻿using AutoGarage.Application.Features.Settings.Company;
+using AutoGarage.Application.Interfaces.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AutoGarage.Api.Controllers;
+
+[ApiController]
+[Route("api/v1/settings")]
+[Authorize]
+public sealed class SettingsController : ControllerBase
+{
+    private const long MaxLogoSize =
+        2 * 1024 * 1024;
+
+    private const long MaxLogoRequestSize =
+        MaxLogoSize + (64 * 1024);
+
+    private readonly ICompanySettingsService
+        _companySettingsService;
+
+    private readonly ICompanyLogoService
+        _companyLogoService;
+
+    public SettingsController(
+        ICompanySettingsService companySettingsService,
+        ICompanyLogoService companyLogoService)
+    {
+        _companySettingsService =
+            companySettingsService;
+
+        _companyLogoService =
+            companyLogoService;
+    }
+
+
+    [HttpGet("company")]
+    public async Task<IActionResult> GetCompanySettings(
+        CancellationToken cancellationToken = default)
+    {
+        var result =
+            await _companySettingsService.GetAsync(
+                cancellationToken);
+
+        return Ok(result);
+    }
+
+    [HttpPut("company")]
+    public async Task<IActionResult> UpdateCompanySettings(
+        [FromBody] UpdateCompanySettingsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result =
+                await _companySettingsService.UpdateAsync(
+                    request,
+                    cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+
+    [HttpPost("company/logo")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxLogoRequestSize)]
+    [RequestFormLimits(
+        MultipartBodyLengthLimit = MaxLogoRequestSize)]
+    public async Task<IActionResult> UploadCompanyLogo(
+        IFormFile file,
+        CancellationToken cancellationToken = default)
+    {
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest(new
+            {
+                message = "Please select a logo image."
+            });
+        }
+
+        if (file.Length > MaxLogoSize)
+        {
+            return BadRequest(new
+            {
+                message = "Logo file size must not exceed 2 MB."
+            });
+        }
+
+        try
+        {
+            await using var stream =
+                file.OpenReadStream();
+
+            var result =
+                await _companyLogoService.UploadAsync(
+                    stream,
+                    cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+
+    [HttpGet("company/logo")]
+    [Produces("image/png")]
+    public async Task<IActionResult> GetCompanyLogo(
+        CancellationToken cancellationToken = default)
+    {
+        var logo =
+            await _companyLogoService.GetAsync(
+                cancellationToken);
+
+        if (logo == null)
+        {
+            return NotFound(new
+            {
+                message = "Company logo was not found."
+            });
+        }
+
+        Response.Headers["Cache-Control"] =
+            "no-store";
+
+        Response.Headers["X-Content-Type-Options"] =
+            "nosniff";
+
+        return File(
+            logo,
+            "image/png");
+    }
+
+
+    [HttpDelete("company/logo")]
+    public async Task<IActionResult> DeleteCompanyLogo(
+        CancellationToken cancellationToken = default)
+    {
+        await _companyLogoService.DeleteAsync(
+            cancellationToken);
+
+        return NoContent();
+    }
+}

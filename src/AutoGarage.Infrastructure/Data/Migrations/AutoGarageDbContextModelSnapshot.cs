@@ -553,6 +553,9 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AutoOpenPrintDialog")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -567,6 +570,22 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("PaperSize")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("PrintCopies")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("ShowBarcode")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowCRNumber")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowCashierName")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("ShowCompanyLogo")
                         .HasColumnType("bit");
 
@@ -576,10 +595,16 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<bool>("ShowPaymentDetails")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("ShowProductCode")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("ShowStoreLocation")
                         .HasColumnType("bit");
 
                     b.Property<bool>("ShowVAT")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowVATIN")
                         .HasColumnType("bit");
 
                     b.Property<string>("TermsAndConditions")
@@ -596,7 +621,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
             modelBuilder.Entity("AutoGarage.Domain.Entities.NumberSequence", b =>
                 {
                     b.Property<Guid>("NumberSequenceId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<long>("CurrentNumber")
@@ -610,15 +634,26 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
                     b.Property<string>("Prefix")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<string>("SequenceName")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("NumberSequenceId");
 
-                    b.ToTable("NumberSequences");
+                    b.HasIndex("SequenceName")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_NumberSequences_SequenceName");
+
+                    b.ToTable("NumberSequences", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_NumberSequences_CurrentNumber", "[CurrentNumber] >= 0");
+
+                            t.HasCheckConstraint("CK_NumberSequences_NumberLength", "[NumberLength] BETWEEN 1 AND 18");
+                        });
                 });
 
             modelBuilder.Entity("AutoGarage.Domain.Entities.Product", b =>
@@ -812,7 +847,8 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
                     b.Property<string>("PurchaseNumber")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -833,6 +869,10 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasColumnType("decimal(18,3)");
 
                     b.HasKey("PurchaseId");
+
+                    b.HasIndex("PurchaseNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Purchases_PurchaseNumber");
 
                     b.HasIndex("SupplierId");
 
@@ -967,7 +1007,8 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
                     b.Property<string>("InvoiceNumber")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -1000,6 +1041,10 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.HasKey("SaleId");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("InvoiceNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Sales_InvoiceNumber");
 
                     b.ToTable("Sales");
                 });

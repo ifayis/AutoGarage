@@ -1,7 +1,9 @@
 ﻿
 using AutoGarage.Application.Interfaces.Repositories;
+using AutoGarage.Domain.Constants;
 using AutoGarage.Domain.Entities;
 using AutoGarage.Infrastructure.Data;
+using AutoGarage.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
 
@@ -159,6 +161,12 @@ public sealed class SaleRepository : ISaleRepository
 
         try
         {
+            sale.InvoiceNumber =
+                await NumberSequenceGenerator.GenerateNextAsync(
+                    _context,
+                    NumberSequenceNames.SalesInvoice,
+                    cancellationToken);
+
             if (sale.SaleId == Guid.Empty)
                 throw new InvalidOperationException("Sale ID is required.");
 

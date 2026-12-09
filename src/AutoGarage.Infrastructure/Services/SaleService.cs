@@ -129,7 +129,7 @@ public sealed class SaleService : ISaleService
         var sale = new Sale
         {
             SaleId = Guid.NewGuid(),
-            InvoiceNumber = GenerateInvoiceNumber(),
+            InvoiceNumber = string.Empty,
             CustomerId = request.CustomerId,
             SaleDate = request.SaleDate ?? now,
             CurrencyCode = "OMR",
@@ -286,12 +286,6 @@ public sealed class SaleService : ISaleService
             id, payment, cancellationToken);
 
         return sale is null ? null : Map(sale);
-    }
-
-    private static string GenerateInvoiceNumber()
-    {
-        return $"INV-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid():N}"
-            [..23].ToUpperInvariant();
     }
 
     public async Task<SaleResponse?> UpdateAsync(

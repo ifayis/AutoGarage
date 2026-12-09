@@ -114,6 +114,8 @@ builder.Services.AddScoped<ICompanySettingsService, CompanySettingsService>();
 builder.Services.AddScoped<ICompanyLogoService, CompanyLogoService>();
 builder.Services.AddScoped<IInvoiceSettingsRepository, InvoiceSettingsRepository>();
 builder.Services.AddScoped<IInvoiceSettingsService, InvoiceSettingsService>();
+builder.Services.AddScoped<INumberSequenceRepository, NumberSequenceRepository>();
+builder.Services.AddScoped<INumberSequenceService, NumberSequenceService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

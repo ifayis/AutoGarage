@@ -1,5 +1,6 @@
 ﻿using AutoGarage.Application.Features.Settings.Company;
 using AutoGarage.Application.Features.Settings.Invoice;
+using AutoGarage.Application.Features.Settings.NumberSequences;
 using AutoGarage.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,11 +24,14 @@ public sealed class SettingsController : ControllerBase
         _companyLogoService;
     private readonly IInvoiceSettingsService
         _invoiceSettingsService;
+    private readonly INumberSequenceService 
+        _numberSequenceService;
 
     public SettingsController(
         ICompanySettingsService companySettingsService,
         ICompanyLogoService companyLogoService,
-        IInvoiceSettingsService invoiceSettingsService)
+        IInvoiceSettingsService invoiceSettingsService,
+        INumberSequenceService numberSequenceService)
     {
         _companySettingsService =
             companySettingsService;
@@ -37,6 +41,9 @@ public sealed class SettingsController : ControllerBase
 
         _invoiceSettingsService =
             invoiceSettingsService;
+
+        _numberSequenceService = 
+            numberSequenceService;
     }
 
     [HttpGet("company")]
@@ -182,6 +189,50 @@ public sealed class SettingsController : ControllerBase
                 await _invoiceSettingsService.UpdateAsync(
                     request,
                     cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+    [HttpGet("number-sequences")]
+    public async Task<IActionResult> GetNumberSequences(
+    CancellationToken cancellationToken = default)
+    {
+        var result =
+            await _numberSequenceService.GetAllAsync(
+                cancellationToken);
+
+        return Ok(result);
+    }
+
+    [HttpPut("number-sequences/{id:guid}")]
+    public async Task<IActionResult> UpdateNumberSequence(
+        Guid id,
+        [FromBody] UpdateNumberSequenceRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result =
+                await _numberSequenceService.UpdateAsync(
+                    id,
+                    request,
+                    cancellationToken);
+
+            if (result is null)
+            {
+                return NotFound(new
+                {
+                    message = "Number sequence not found."
+                });
+            }
 
             return Ok(result);
         }

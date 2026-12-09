@@ -1,7 +1,9 @@
 
 using AutoGarage.Application.Interfaces.Repositories;
+using AutoGarage.Domain.Constants;
 using AutoGarage.Domain.Entities;
 using AutoGarage.Infrastructure.Data;
+using AutoGarage.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace AutoGarage.Infrastructure.Repositories;
@@ -224,7 +226,6 @@ public sealed class PurchaseRepository : IPurchaseRepository
 
             var now = DateTime.UtcNow;
 
-            // Update purchase header. Keep PurchaseNumber and CreatedAt unchanged.
             purchase.SupplierId = updatedPurchase.SupplierId;
             purchase.PurchaseDate = updatedPurchase.PurchaseDate;
             purchase.SubTotal = updatedPurchase.SubTotal;
@@ -717,6 +718,12 @@ public sealed class PurchaseRepository : IPurchaseRepository
 
         try
         {
+            purchase.PurchaseNumber =
+                await NumberSequenceGenerator.GenerateNextAsync(
+                    _db,
+                    NumberSequenceNames.Purchase,
+                    cancellationToken);
+
             var supplierExists = await _db.Suppliers.AnyAsync(
                 x => x.SupplierId == purchase.SupplierId
                      && x.IsActive

@@ -138,8 +138,7 @@ public sealed class PurchaseService : IPurchaseService
         var purchase = new Purchase
         {
             PurchaseId = Guid.NewGuid(),
-            PurchaseNumber =
-                $"PUR-{now:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}",
+            PurchaseNumber = string.Empty,
             SupplierId = supplier.SupplierId,
             PurchaseDate = request.PurchaseDate,
             CurrencyCode = "OMR",
@@ -154,7 +153,6 @@ public sealed class PurchaseService : IPurchaseService
         {
             var product = products[item.ProductId];
 
-            // The product controls whether VAT applies.
             var vatRate = product.VATApplicable
                 ? item.VATRate
                 : 0m;

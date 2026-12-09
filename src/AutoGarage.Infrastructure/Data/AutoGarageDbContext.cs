@@ -217,6 +217,14 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasForeignKey(x => x.PurchaseId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            e.Property(x => x.PurchaseNumber)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            e.HasIndex(x => x.PurchaseNumber)
+                .IsUnique()
+                .HasDatabaseName("UQ_Purchases_PurchaseNumber");
+
             e.Property(x => x.SubTotal).HasPrecision(18, 3);
             e.Property(x => x.DiscountAmount).HasPrecision(18, 3);
             e.Property(x => x.VATAmount).HasPrecision(18, 3);
@@ -296,6 +304,14 @@ public sealed class AutoGarageDbContext : DbContext
                 .WithOne(x => x.Sale)
                 .HasForeignKey(x => x.SaleId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            e.Property(x => x.InvoiceNumber)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            e.HasIndex(x => x.InvoiceNumber)
+                .IsUnique()
+                .HasDatabaseName("UQ_Sales_InvoiceNumber");
 
             e.Property(x => x.SubTotal).HasPrecision(18, 3);
             e.Property(x => x.DiscountAmount).HasPrecision(18, 3);
@@ -588,6 +604,49 @@ public sealed class AutoGarageDbContext : DbContext
                 .HasDatabaseName(
                     "IX_PurchasePayments_PaidAt");
         });
+
+        // Number sequences
+        modelBuilder.Entity<NumberSequence>(e =>
+        {
+            e.ToTable("NumberSequences", "dbo", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_NumberSequences_CurrentNumber",
+                    "[CurrentNumber] >= 0");
+
+                table.HasCheckConstraint(
+                    "CK_NumberSequences_NumberLength",
+                    "[NumberLength] BETWEEN 1 AND 18");
+            });
+
+            e.HasKey(x => x.NumberSequenceId);
+
+            e.Property(x => x.NumberSequenceId)
+                .ValueGeneratedNever();
+
+            e.Property(x => x.SequenceName)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            e.Property(x => x.Prefix)
+                .HasMaxLength(20)
+                .IsRequired();
+
+            e.Property(x => x.CurrentNumber)
+                .IsRequired();
+
+            e.Property(x => x.NumberLength)
+                .IsRequired();
+
+            e.Property(x => x.IsActive)
+                .IsRequired();
+
+            e.HasIndex(x => x.SequenceName)
+                .IsUnique()
+                .HasDatabaseName(
+                    "UQ_NumberSequences_SequenceName");
+        });
+
 
         ExpenseCategorySeed.Seed(modelBuilder);
     }

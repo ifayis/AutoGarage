@@ -73,6 +73,23 @@ public sealed class VatSettingsRepository
     {
         ArgumentNullException.ThrowIfNull(settings);
 
+        if (settings.VatRate < 0m ||
+            settings.VatRate > 100m ||
+            settings.VatRate !=
+        Math.Round(settings.VatRate, 2))
+        {
+            throw new ArgumentException(
+                "VAT rate must be between 0 and 100 " +
+                "with a maximum of two decimal places.");
+        }
+
+        if (settings.EffectiveFrom == default ||
+            settings.EffectiveFrom.Date == DateTime.MaxValue.Date)
+        {
+            throw new ArgumentException(
+                "A valid VAT effective date is required.");
+        }
+
         await using var transaction =
             await _context.Database.BeginTransactionAsync(
                 IsolationLevel.Serializable,
@@ -85,7 +102,7 @@ public sealed class VatSettingsRepository
                 .FromSqlRaw(@"
                     SELECT *
                     FROM dbo.VatSettings
-                    WITH (TABLOCKX, HOLDLOCK)")
+                    WITH (UPDLOCK, HOLDLOCK)")
                 .AsTracking()
                 .ToListAsync(cancellationToken);
 
@@ -138,6 +155,9 @@ public sealed class VatSettingsRepository
 
                 latest.EffectiveTo =
                     effectiveFrom.AddDays(-1);
+
+                await _context.SaveChangesAsync(
+                    cancellationToken);
             }
 
             settings.VatSettingsId = Guid.NewGuid();

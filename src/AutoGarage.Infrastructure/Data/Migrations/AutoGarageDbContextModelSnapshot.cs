@@ -1408,28 +1408,34 @@ namespace AutoGarage.Infrastructure.Data.Migrations
             modelBuilder.Entity("AutoGarage.Domain.Entities.SystemSetting", b =>
                 {
                     b.Property<Guid>("SystemSettingId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Description")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<string>("SettingKey")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("SettingValue")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
                     b.HasKey("SystemSettingId");
 
-                    b.ToTable("SystemSettings");
+                    b.HasIndex("SettingKey")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_SystemSettings_SettingKey");
+
+                    b.ToTable("SystemSettings", "dbo");
                 });
 
             modelBuilder.Entity("AutoGarage.Domain.Entities.User", b =>

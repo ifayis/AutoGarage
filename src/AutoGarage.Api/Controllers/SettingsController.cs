@@ -66,6 +66,7 @@ public sealed class SettingsController : ControllerBase
             settingsSummaryService;
     }
 
+
     [HttpGet("company")]
     public async Task<IActionResult> GetCompanySettings(
         CancellationToken cancellationToken = default)
@@ -77,6 +78,7 @@ public sealed class SettingsController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpPut("company")]
     public async Task<IActionResult> UpdateCompanySettings(
         [FromBody] UpdateCompanySettingsRequest request,
@@ -100,7 +102,7 @@ public sealed class SettingsController : ControllerBase
         }
     }
 
-
+    [Authorize(Roles = "Admin")]
     [HttpPost("company/logo")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxLogoRequestSize)]
@@ -176,7 +178,7 @@ public sealed class SettingsController : ControllerBase
             "image/png");
     }
 
-
+    [Authorize(Roles = "Admin")]
     [HttpDelete("company/logo")]
     public async Task<IActionResult> DeleteCompanyLogo(
         CancellationToken cancellationToken = default)
@@ -198,6 +200,7 @@ public sealed class SettingsController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpPut("invoice")]
     public async Task<IActionResult> UpdateInvoiceSettings(
         [FromBody] UpdateInvoiceSettingsRequest request,
@@ -232,6 +235,7 @@ public sealed class SettingsController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpPut("number-sequences/{id:guid}")]
     public async Task<IActionResult> UpdateNumberSequence(
         Guid id,
@@ -264,6 +268,7 @@ public sealed class SettingsController : ControllerBase
             });
         }
     }
+
 
     [HttpGet("vat")]
     public async Task<IActionResult> GetVatSettings(
@@ -311,6 +316,7 @@ public sealed class SettingsController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpPost("vat")]
     public async Task<IActionResult> CreateVatSettings(
     [FromBody] CreateVatSettingsRequest request,
@@ -346,6 +352,7 @@ public sealed class SettingsController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpPut("system")]
     public async Task<IActionResult> UpdateSystemSettings(
         [FromBody] UpdateSystemSettingsRequest request,

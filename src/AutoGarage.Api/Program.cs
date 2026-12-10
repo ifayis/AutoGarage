@@ -118,6 +118,9 @@ builder.Services.AddScoped<INumberSequenceRepository, NumberSequenceRepository>(
 builder.Services.AddScoped<INumberSequenceService, NumberSequenceService>();
 builder.Services.AddScoped<IVatSettingsRepository, VatSettingsRepository>();
 builder.Services.AddScoped<IVatSettingsService, VatSettingsService>();
+builder.Services.AddScoped<ISystemSettingsRepository, SystemSettingsRepository>();
+builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
+builder.Services.AddScoped<ISettingsSummaryService, SettingsSummaryService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

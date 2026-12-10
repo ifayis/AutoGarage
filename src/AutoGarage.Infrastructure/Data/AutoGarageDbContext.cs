@@ -693,6 +693,41 @@ public sealed class AutoGarageDbContext : DbContext
                     "UQ_VatSettings_OpenEndedPeriod");
         });
 
+        // System settings
+        modelBuilder.Entity<SystemSetting>(e =>
+        {
+            e.ToTable("SystemSettings", "dbo");
+
+            e.HasKey(x => x.SystemSettingId);
+
+            e.Property(x => x.SystemSettingId)
+                .ValueGeneratedNever();
+
+            e.Property(x => x.SettingKey)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            e.Property(x => x.SettingValue)
+                .HasMaxLength(500);
+
+            e.Property(x => x.Description)
+                .HasMaxLength(500);
+
+            e.Property(x => x.CreatedAt)
+                .HasColumnType("datetime2")
+                .IsRequired();
+
+            e.Property(x => x.UpdatedAt)
+                .HasColumnType("datetime2")
+                .IsRequired();
+
+            e.HasIndex(x => x.SettingKey)
+                .IsUnique()
+                .HasDatabaseName(
+                    "UQ_SystemSettings_SettingKey");
+        });
+
+
         ExpenseCategorySeed.Seed(modelBuilder);
     }
 }

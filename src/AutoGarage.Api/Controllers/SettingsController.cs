@@ -1,6 +1,7 @@
 ﻿using AutoGarage.Application.Features.Settings.Company;
 using AutoGarage.Application.Features.Settings.Invoice;
 using AutoGarage.Application.Features.Settings.NumberSequences;
+using AutoGarage.Application.Features.Settings.System;
 using AutoGarage.Application.Features.Settings.VAT;
 using AutoGarage.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -29,13 +30,19 @@ public sealed class SettingsController : ControllerBase
         _numberSequenceService;
     private readonly IVatSettingsService
         _vatSettingsService;
+    private readonly ISystemSettingsService
+    _systemSettingsService;
+    private readonly ISettingsSummaryService
+        _settingsSummaryService;
 
     public SettingsController(
         ICompanySettingsService companySettingsService,
         ICompanyLogoService companyLogoService,
         IInvoiceSettingsService invoiceSettingsService,
         INumberSequenceService numberSequenceService,
-        IVatSettingsService vatSettingsService)
+        IVatSettingsService vatSettingsService,
+        ISystemSettingsService systemSettingsService,
+        ISettingsSummaryService settingsSummaryService)
     {
         _companySettingsService =
             companySettingsService;
@@ -51,6 +58,12 @@ public sealed class SettingsController : ControllerBase
 
         _vatSettingsService = 
             vatSettingsService;
+
+        _systemSettingsService =
+            systemSettingsService;
+
+        _settingsSummaryService =
+            settingsSummaryService;
     }
 
     [HttpGet("company")]
@@ -320,5 +333,50 @@ public sealed class SettingsController : ControllerBase
                 message = ex.Message
             });
         }
+    }
+
+    [HttpGet("system")]
+    public async Task<IActionResult> GetSystemSettings(
+        CancellationToken cancellationToken = default)
+    {
+        var result =
+            await _systemSettingsService.GetAsync(
+                cancellationToken);
+
+        return Ok(result);
+    }
+
+    [HttpPut("system")]
+    public async Task<IActionResult> UpdateSystemSettings(
+        [FromBody] UpdateSystemSettingsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result =
+                await _systemSettingsService.UpdateAsync(
+                    request,
+                    cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+    [HttpGet("summary")]
+    public async Task<IActionResult> GetSettingsSummary(
+        CancellationToken cancellationToken = default)
+    {
+        var result =
+            await _settingsSummaryService.GetAsync(
+                cancellationToken);
+
+        return Ok(result);
     }
 }

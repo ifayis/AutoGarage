@@ -1,6 +1,7 @@
 ﻿using AutoGarage.Application.Features.Settings.Company;
 using AutoGarage.Application.Features.Settings.Invoice;
 using AutoGarage.Application.Features.Settings.NumberSequences;
+using AutoGarage.Application.Features.Settings.VAT;
 using AutoGarage.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,12 +27,15 @@ public sealed class SettingsController : ControllerBase
         _invoiceSettingsService;
     private readonly INumberSequenceService 
         _numberSequenceService;
+    private readonly IVatSettingsService
+        _vatSettingsService;
 
     public SettingsController(
         ICompanySettingsService companySettingsService,
         ICompanyLogoService companyLogoService,
         IInvoiceSettingsService invoiceSettingsService,
-        INumberSequenceService numberSequenceService)
+        INumberSequenceService numberSequenceService,
+        IVatSettingsService vatSettingsService)
     {
         _companySettingsService =
             companySettingsService;
@@ -44,6 +48,9 @@ public sealed class SettingsController : ControllerBase
 
         _numberSequenceService = 
             numberSequenceService;
+
+        _vatSettingsService = 
+            vatSettingsService;
     }
 
     [HttpGet("company")]
@@ -245,4 +252,73 @@ public sealed class SettingsController : ControllerBase
         }
     }
 
+    [HttpGet("vat")]
+    public async Task<IActionResult> GetVatSettings(
+    [FromQuery] DateOnly? effectiveDate,
+    CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = effectiveDate.HasValue
+                ? await _vatSettingsService.GetEffectiveAsync(
+                    effectiveDate.Value.ToDateTime(
+                        TimeOnly.MinValue),
+                    cancellationToken)
+                : await _vatSettingsService.GetCurrentAsync(
+                    cancellationToken);
+
+            if (result is null)
+            {
+                return NotFound(new
+                {
+                    message =
+                        "No VAT configuration exists " +
+                        "for the requested date."
+                });
+            }
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+    [HttpGet("vat/history")]
+    public async Task<IActionResult> GetVatHistory(
+    CancellationToken cancellationToken = default)
+    {
+        var result = await _vatSettingsService.GetHistoryAsync(
+            cancellationToken);
+
+        return Ok(result);
+    }
+
+    [HttpPost("vat")]
+    public async Task<IActionResult> CreateVatSettings(
+    [FromBody] CreateVatSettingsRequest request,
+    CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _vatSettingsService.CreateAsync(
+                request,
+                cancellationToken);
+
+            return StatusCode(
+                StatusCodes.Status201Created,
+                result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
 }

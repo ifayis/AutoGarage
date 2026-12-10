@@ -647,6 +647,51 @@ public sealed class AutoGarageDbContext : DbContext
                     "UQ_NumberSequences_SequenceName");
         });
 
+        // VAT settings
+        modelBuilder.Entity<VatSettings>(e =>
+        {
+            e.ToTable("VatSettings", "dbo", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_VatSettings_VatRate",
+                    "[VatRate] BETWEEN 0 AND 100");
+
+                table.HasCheckConstraint(
+                    "CK_VatSettings_EffectivePeriod",
+                    "[EffectiveTo] IS NULL OR " +
+                    "[EffectiveTo] >= [EffectiveFrom]");
+            });
+
+            e.HasKey(x => x.VatSettingsId);
+
+            e.Property(x => x.VatSettingsId)
+                .ValueGeneratedNever();
+
+            e.Property(x => x.VatRate)
+                .HasPrecision(5, 2)
+                .IsRequired();
+
+            e.Property(x => x.IsEnabled)
+                .IsRequired();
+
+            e.Property(x => x.EffectiveFrom)
+                .HasColumnType("date")
+                .IsRequired();
+
+            e.Property(x => x.EffectiveTo)
+                .HasColumnType("date");
+
+            e.HasIndex(x => x.EffectiveFrom)
+                .IsUnique()
+                .HasDatabaseName(
+                    "UQ_VatSettings_EffectiveFrom");
+
+            e.HasIndex(x => x.EffectiveTo)
+                .IsUnique()
+                .HasFilter("[EffectiveTo] IS NULL")
+                .HasDatabaseName(
+                    "UQ_VatSettings_OpenEndedPeriod");
+        });
 
         ExpenseCategorySeed.Seed(modelBuilder);
     }

@@ -8,13 +8,17 @@ namespace AutoGarage.Application.Features.Sales;
 
 public sealed class SaleService : ISaleService
 {
-    private const decimal DefaultVatRate = 5m;
-
     private readonly ISaleRepository _repository;
 
-    public SaleService(ISaleRepository repository)
+    private readonly IVatSettingsService _vatSettingsService;
+
+    public SaleService(
+        ISaleRepository repository,
+        IVatSettingsService vatSettingsService)
     {
         _repository = repository;
+
+        _vatSettingsService = vatSettingsService;
     }
 
     public async Task<SalePagedResponse> GetAllAsync(
@@ -126,12 +130,22 @@ public sealed class SaleService : ISaleService
 
         var now = DateTime.Now;
 
+        var saleDate = request.SaleDate
+            ?? DateTimeOffset.UtcNow
+                .ToOffset(TimeSpan.FromHours(4))
+                .DateTime;
+
+        var effectiveVatRate =
+            await _vatSettingsService.GetEffectiveVatRateAsync(
+                saleDate,
+                cancellationToken);
+
         var sale = new Sale
         {
             SaleId = Guid.NewGuid(),
             InvoiceNumber = string.Empty,
             CustomerId = request.CustomerId,
-            SaleDate = request.SaleDate ?? now,
+            SaleDate = saleDate,
             CurrencyCode = "OMR",
             DiscountAmount = RoundMoney(request.DiscountAmount),
             LabourCharge = RoundMoney(request.LabourCharge),
@@ -155,7 +169,7 @@ public sealed class SaleService : ISaleService
             }
 
             var unitPrice = RoundMoney(product.SellingPrice);
-            var vatRate = product.VATApplicable ? DefaultVatRate : 0m;
+            var vatRate = product.VATApplicable ? effectiveVatRate : 0m;
 
             sale.SaleItems.Add(new SaleItem
             {

@@ -1481,24 +1481,38 @@ namespace AutoGarage.Infrastructure.Data.Migrations
             modelBuilder.Entity("AutoGarage.Domain.Entities.VatSettings", b =>
                 {
                     b.Property<Guid>("VatSettingsId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("EffectiveFrom")
-                        .HasColumnType("datetime2");
+                        .HasColumnType("date");
 
                     b.Property<DateTime?>("EffectiveTo")
-                        .HasColumnType("datetime2");
+                        .HasColumnType("date");
 
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("bit");
 
                     b.Property<decimal>("VatRate")
-                        .HasColumnType("decimal(18,2)");
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
 
                     b.HasKey("VatSettingsId");
 
-                    b.ToTable("VatSettings");
+                    b.HasIndex("EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_VatSettings_EffectiveFrom");
+
+                    b.HasIndex("EffectiveTo")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_VatSettings_OpenEndedPeriod")
+                        .HasFilter("[EffectiveTo] IS NULL");
+
+                    b.ToTable("VatSettings", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_VatSettings_EffectivePeriod", "[EffectiveTo] IS NULL OR [EffectiveTo] >= [EffectiveFrom]");
+
+                            t.HasCheckConstraint("CK_VatSettings_VatRate", "[VatRate] BETWEEN 0 AND 100");
+                        });
                 });
 
             modelBuilder.Entity("AutoGarage.Domain.Entities.Expense", b =>

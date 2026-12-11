@@ -31,11 +31,8 @@ public sealed class CompanySettingsService
             return new CompanySettingsResponse
             {
                 CompanySettingsId = Guid.Empty,
-
                 CompanyName = "AutoGarage",
-
                 Country = "Sultanate of Oman",
-
                 IsActive = true
             };
         }
@@ -116,6 +113,28 @@ public sealed class CompanySettingsService
             "City",
             100);
 
+        // Bank details
+
+        var bankName = NormalizeOptional(
+            request.BankName,
+            "Bank name",
+            150);
+
+        var bankAccountNumber = NormalizeOptional(
+            request.BankAccountNumber,
+            "Bank account number",
+            50);
+
+        var bankAccountHolderName = NormalizeOptional(
+            request.BankAccountHolderName,
+            "Bank account holder name",
+            250);
+
+        ValidateBankDetails(
+            bankName,
+            bankAccountNumber,
+            bankAccountHolderName);
+
         var company = await _repository.UpdateAsync(
             entity =>
             {
@@ -142,6 +161,14 @@ public sealed class CompanySettingsService
                 entity.AddressLine2 = addressLine2;
 
                 entity.City = city;
+
+                entity.BankName = bankName;
+
+                entity.BankAccountNumber =
+                    bankAccountNumber;
+
+                entity.BankAccountHolderName =
+                    bankAccountHolderName;
             },
             cancellationToken);
 
@@ -184,6 +211,14 @@ public sealed class CompanySettingsService
 
             Country = company.Country,
 
+            BankName = company.BankName,
+
+            BankAccountNumber =
+                company.BankAccountNumber,
+
+            BankAccountHolderName =
+                company.BankAccountHolderName,
+
             HasLogo = hasLogo,
 
             LogoUrl = hasLogo
@@ -202,6 +237,38 @@ public sealed class CompanySettingsService
 
             UpdatedAt = company.UpdatedAt
         };
+    }
+
+    private static void ValidateBankDetails(
+        string? bankName,
+        string? accountNumber,
+        string? accountHolderName)
+    {
+        var hasAnyBankDetails =
+            bankName != null ||
+            accountNumber != null ||
+            accountHolderName != null;
+
+        if (!hasAnyBankDetails)
+            return;
+
+        if (bankName == null)
+        {
+            throw new ArgumentException(
+                "Bank name is required when bank details are provided.");
+        }
+
+        if (accountNumber == null)
+        {
+            throw new ArgumentException(
+                "Bank account number is required.");
+        }
+
+        if (accountHolderName == null)
+        {
+            throw new ArgumentException(
+                "Bank account holder name is required.");
+        }
     }
 
     private static string NormalizeRequired(

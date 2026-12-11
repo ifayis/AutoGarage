@@ -30,6 +30,12 @@ public class InvoiceSettings
 
     public bool ShowCashierName { get; set; } = false;
 
+    public bool ShowBankDetails { get; set; } = true;
+
+    public bool ShowAmountInWords { get; set; } = true;
+
+    public bool ShowCustomerBalance { get; set; } = true;
+
     public int PrintCopies { get; set; } = 1;
 
     public bool AutoOpenPrintDialog { get; set; } = false;

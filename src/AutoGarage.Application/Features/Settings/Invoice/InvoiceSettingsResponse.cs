@@ -42,6 +42,12 @@ public sealed class InvoiceSettingsResponse
 
     public int CurrencyDecimalPlaces { get; set; } = 3;
 
+    public bool ShowBankDetails { get; set; } = true;
+
+    public bool ShowAmountInWords { get; set; } = true;
+
+    public bool ShowCustomerBalance { get; set; } = true;
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }

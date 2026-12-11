@@ -157,6 +157,18 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<string>("ArabicCompanyName")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("BankAccountHolderName")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("BankAccountNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
                     b.Property<string>("CRNumber")
                         .HasColumnType("nvarchar(max)");
 
@@ -577,6 +589,16 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<int>("PrintCopies")
                         .HasColumnType("int");
 
+                    b.Property<bool>("ShowAmountInWords")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("ShowBankDetails")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("ShowBarcode")
                         .HasColumnType("bit");
 
@@ -588,6 +610,11 @@ namespace AutoGarage.Infrastructure.Data.Migrations
 
                     b.Property<bool>("ShowCompanyLogo")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("ShowCustomerBalance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("ShowCustomerDetails")
                         .HasColumnType("bit");

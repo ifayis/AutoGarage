@@ -30,6 +30,12 @@ public sealed class CompanySettingsResponse
 
     public string Country { get; set; } = "Sultanate of Oman";
 
+    public string? BankName { get; set; }
+
+    public string? BankAccountNumber { get; set; }
+
+    public string? BankAccountHolderName { get; set; }
+
     public bool HasLogo { get; set; }
 
     public string? LogoUrl { get; set; }

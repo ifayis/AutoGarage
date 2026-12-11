@@ -166,6 +166,9 @@ builder.Services
 
 builder.Services.AddAuthorization();
 
+QuestPDF.Settings.License =
+    QuestPDF.Infrastructure.LicenseType.Community;
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

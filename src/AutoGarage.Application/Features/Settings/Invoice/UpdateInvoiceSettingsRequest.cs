@@ -32,6 +32,12 @@ public sealed class UpdateInvoiceSettingsRequest
 
     public bool ShowCashierName { get; set; } = false;
 
+    public bool ShowBankDetails { get; set; } = true;
+
+    public bool ShowAmountInWords { get; set; } = true;
+
+    public bool ShowCustomerBalance { get; set; } = true;
+
     [Range(1, 5)]
     public int PrintCopies { get; set; } = 1;
 

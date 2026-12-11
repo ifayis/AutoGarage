@@ -41,4 +41,13 @@ public sealed class UpdateCompanySettingsRequest
 
     [MaxLength(100)]
     public string? City { get; set; }
+
+    [MaxLength(150)]
+    public string? BankName { get; set; }
+
+    [MaxLength(50)]
+    public string? BankAccountNumber { get; set; }
+
+    [MaxLength(250)]
+    public string? BankAccountHolderName { get; set; }
 }

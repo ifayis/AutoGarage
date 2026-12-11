@@ -11,15 +11,16 @@ public sealed class InvoiceSettingsService
 {
     private readonly IInvoiceSettingsRepository _repository;
 
-    private readonly INumberSequenceRepository _numberSequenceRepository;
+    private readonly INumberSequenceRepository
+        _numberSequenceRepository;
 
     private static readonly string[] SupportedPaperSizes =
     {
-    "A4",
-    "A5",
-    "80mm",
-    "58mm"
-};
+        "A4",
+        "A5",
+        "80mm",
+        "58mm"
+    };
 
     public InvoiceSettingsService(
         IInvoiceSettingsRepository repository,
@@ -125,6 +126,15 @@ public sealed class InvoiceSettingsService
                 entity.ShowCashierName =
                     request.ShowCashierName;
 
+                entity.ShowBankDetails =
+                    request.ShowBankDetails;
+
+                entity.ShowAmountInWords =
+                    request.ShowAmountInWords;
+
+                entity.ShowCustomerBalance =
+                    request.ShowCustomerBalance;
+
                 entity.PrintCopies =
                     request.PrintCopies;
 
@@ -146,7 +156,7 @@ public sealed class InvoiceSettingsService
     }
 
     private async Task<string> GetInvoicePrefixAsync(
-    CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         var sequences =
             await _numberSequenceRepository.GetAllAsync(
@@ -209,6 +219,15 @@ public sealed class InvoiceSettingsService
 
             ShowCashierName =
                 settings.ShowCashierName,
+
+            ShowBankDetails =
+                settings.ShowBankDetails,
+
+            ShowAmountInWords =
+                settings.ShowAmountInWords,
+
+            ShowCustomerBalance =
+                settings.ShowCustomerBalance,
 
             PrintCopies =
                 settings.PrintCopies,

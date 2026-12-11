@@ -727,6 +727,39 @@ public sealed class AutoGarageDbContext : DbContext
                     "UQ_SystemSettings_SettingKey");
         });
 
+        // Company settings - Invoice bank details
+        modelBuilder.Entity<CompanySettings>(e =>
+        {
+            e.Property(x => x.BankName)
+                .HasMaxLength(150);
+
+            e.Property(x => x.BankAccountNumber)
+                .HasMaxLength(50);
+
+            e.Property(x => x.BankAccountHolderName)
+                .HasMaxLength(250);
+        });
+
+        // Invoice settings - Additional display preferences
+        modelBuilder.Entity<InvoiceSettings>(e =>
+        {
+            e.Property(x => x.ShowBankDetails)
+                .HasDefaultValue(true)
+                .HasSentinel(true)
+                .IsRequired();
+
+            e.Property(x => x.ShowAmountInWords)
+                .HasDefaultValue(true)
+                .HasSentinel(true)
+                .IsRequired();
+
+            e.Property(x => x.ShowCustomerBalance)
+                .HasDefaultValue(true)
+                .HasSentinel(true)
+                .IsRequired();
+        });
+
+
 
         ExpenseCategorySeed.Seed(modelBuilder);
     }

@@ -40,9 +40,9 @@ internal sealed class SaleInvoiceDocument : IDocument
         _hasDiscount =
             invoice.Items.Any(x => x.DiscountAmount > 0m);
 
-        _fontSize = _isA5 ? 8f : 10f;
+        _fontSize = _isA5 ? 8f : 9f;
 
-        _cellPadding = _isA5 ? 3f : 5f;
+        _cellPadding = _isA5 ? 2.5f : 3f;
     }
 
     public DocumentMetadata GetMetadata()
@@ -68,7 +68,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                 ? PageSizes.A5
                 : PageSizes.A4);
 
-            page.Margin(_isA5 ? 18 : 25);
+            page.Margin(_isA5 ? 16 : 22);
 
             page.PageColor(Colors.White);
 
@@ -83,13 +83,19 @@ internal sealed class SaleInvoiceDocument : IDocument
                 .Element(ComposeHeader);
 
             page.Content()
-                .PaddingTop(5)
+                .PaddingTop(4)
                 .Column(column =>
                 {
-                    column.Spacing(5);
+                    column.Spacing(4);
 
-                    column.Item()
-                        .Element(ComposeStatusNotice);
+                    if (_invoice.IsCancelled ||
+                        _invoice.Status != "Completed" ||
+                        !_invoice.IsLatestRevision ||
+                        _invoice.IsLegacyReconstruction)
+                    {
+                        column.Item()
+                            .Element(ComposeStatusNotice);
+                    }
 
                     column.Item()
                         .Element(ComposeCustomer);
@@ -100,34 +106,32 @@ internal sealed class SaleInvoiceDocument : IDocument
                     column.Item()
                         .Element(ComposeFinancialSummary);
 
-                    if (_invoice.ShowPaymentDetails &&
-                        _invoice.Payments.Count > 0)
+                    if (!string.IsNullOrWhiteSpace(
+                            _invoice.TermsAndConditions) ||
+                        !string.IsNullOrWhiteSpace(
+                            _invoice.FooterText))
                     {
                         column.Item()
-                            .Element(ComposePayments);
+                            .Element(ComposeTerms);
                     }
-
-                    column.Item()
-                        .Element(ComposeTermsAndBankDetails);
                 });
 
             page.Footer()
-                .PaddingTop(5)
+                .PaddingTop(4)
                 .Element(ComposeFooter);
         });
     }
-
 
     private void ComposeHeader(IContainer container)
     {
         container.Column(column =>
         {
-            column.Spacing(4);
+            column.Spacing(3);
 
             column.Item()
                 .AlignCenter()
                 .Text(_invoice.InvoiceTitle)
-                .FontSize(_isA5 ? 15 : 19)
+                .FontSize(_isA5 ? 14 : 17)
                 .Bold();
 
             column.Item()
@@ -147,20 +151,19 @@ internal sealed class SaleInvoiceDocument : IDocument
                 });
         });
     }
-
     private void ComposeCompany(IContainer container)
     {
         container.Column(column =>
         {
-            column.Spacing(2);
+            column.Spacing(1.5f);
 
             if (_invoice.ShowCompanyLogo &&
                 _invoice.CompanyLogo is { Length: > 0 })
             {
                 column.Item()
                     .AlignLeft()
-                    .Width(_isA5 ? 65 : 90)
-                    .Height(_isA5 ? 38 : 50)
+                    .Width(_isA5 ? 60 : 80)
+                    .Height(_isA5 ? 30 : 40)
                     .Image(_invoice.CompanyLogo)
                     .FitArea();
             }
@@ -174,12 +177,12 @@ internal sealed class SaleInvoiceDocument : IDocument
                     .Text(_invoice.ArabicCompanyName)
                     .FontFamily(
                         InvoicePdfFontConfiguration.ArabicFont)
-                    .FontSize(_isA5 ? 11 : 14);
+                    .FontSize(_isA5 ? 10 : 12);
             }
 
             column.Item()
                 .Text(_invoice.CompanyName)
-                .FontSize(_isA5 ? 12 : 15)
+                .FontSize(_isA5 ? 11 : 13)
                 .Bold();
 
             var phones =
@@ -190,30 +193,35 @@ internal sealed class SaleInvoiceDocument : IDocument
 
             if (phones != null)
             {
-                column.Item().Text($"GSM: {phones}");
+                column.Item()
+                    .Text($"GSM: {phones}");
             }
 
             if (_invoice.ShowCRNumber &&
                 !string.IsNullOrWhiteSpace(
                     _invoice.CompanyCRNumber))
             {
-                column.Item().Text(
-                    $"CR No: {_invoice.CompanyCRNumber}");
+                column.Item()
+                    .Text($"CR No: {_invoice.CompanyCRNumber}");
             }
 
-            if (!string.IsNullOrWhiteSpace(
-                    _invoice.CompanyPOBox))
-            {
-                column.Item().Text(
-                    $"P.O. Box: {_invoice.CompanyPOBox}");
-            }
+            var postalDetails =
+                InvoicePdfFormatting.JoinNonEmpty(
+                    " | ",
+                    string.IsNullOrWhiteSpace(
+                        _invoice.CompanyPOBox)
+                        ? null
+                        : $"P.O. Box: {_invoice.CompanyPOBox}",
 
-            if (!string.IsNullOrWhiteSpace(
-                    _invoice.CompanyPostalCode))
+                    string.IsNullOrWhiteSpace(
+                        _invoice.CompanyPostalCode)
+                        ? null
+                        : $"Postal Code: {_invoice.CompanyPostalCode}");
+
+            if (postalDetails != null)
             {
-                column.Item().Text(
-                    $"Postal Code: " +
-                    $"{_invoice.CompanyPostalCode}");
+                column.Item()
+                    .Text(postalDetails);
             }
 
             var address =
@@ -226,16 +234,16 @@ internal sealed class SaleInvoiceDocument : IDocument
 
             if (address != null)
             {
-                column.Item().Text(address);
+                column.Item()
+                    .Text(address);
             }
 
             if (!string.IsNullOrWhiteSpace(
                     _invoice.CompanyEmail))
             {
-                column.Item().Text(
-                    $"Email: {_invoice.CompanyEmail}");
+                column.Item()
+                    .Text($"Email: {_invoice.CompanyEmail}");
             }
-
 
             if ((_invoice.ShowVATIN ||
                  _invoice.VATAmount > 0m ||
@@ -255,36 +263,25 @@ internal sealed class SaleInvoiceDocument : IDocument
     {
         container.Column(column =>
         {
-            column.Spacing(5);
-
-            column.Item().Text("Invoice No.").Bold();
+            column.Spacing(4);
 
             column.Item()
-                .Text(_invoice.InvoiceNumber)
-                .FontSize(_isA5 ? 10 : 12);
+                .Text(text =>
+                {
+                    text.Span("Invoice No: ").Bold();
 
-            column.Item().Text("Invoice Date").Bold();
+                    text.Span(_invoice.InvoiceNumber);
+                });
 
-            column.Item().Text(
-                InvoicePdfFormatting.Date(
-                    _invoice.SaleDate));
+            column.Item()
+                .Text(text =>
+                {
+                    text.Span("Date: ").Bold();
 
-            column.Item().Text("Currency: OMR");
-
-            if (_invoice.RevisionNumber > 1 ||
-                !_invoice.IsLatestRevision)
-            {
-                column.Item().Text(
-                    $"Revision: {_invoice.RevisionNumber}");
-            }
-
-            if (_invoice.ShowCashierName &&
-                !string.IsNullOrWhiteSpace(
-                    _invoice.CashierName))
-            {
-                column.Item().Text(
-                    $"Cashier: {_invoice.CashierName}");
-            }
+                    text.Span(
+                        InvoicePdfFormatting.Date(
+                            _invoice.SaleDate));
+                });
         });
     }
 
@@ -351,44 +348,32 @@ internal sealed class SaleInvoiceDocument : IDocument
                 column.Spacing(2);
 
                 column.Item()
-                    .Text("Bill To:")
-                    .Bold();
+                    .Text(text =>
+                    {
+                        text.Span("Bill To: ").Bold();
 
-                column.Item()
-                    .Text(_invoice.CustomerName)
-                    .Bold();
+                        text.Span(_invoice.CustomerName)
+                            .Bold();
+                    });
 
                 if (_invoice.ShowCustomerDetails)
                 {
                     if (!string.IsNullOrWhiteSpace(
                             _invoice.CustomerMobileNumber))
                     {
-                        column.Item().Text(
-                            $"Mobile: " +
-                            $"{_invoice.CustomerMobileNumber}");
+                        column.Item()
+                            .Text(
+                                $"Mobile: " +
+                                $"{_invoice.CustomerMobileNumber}");
                     }
 
                     if (!string.IsNullOrWhiteSpace(
                             _invoice.CustomerEmail))
                     {
-                        column.Item().Text(
-                            $"Email: {_invoice.CustomerEmail}");
+                        column.Item()
+                            .Text(
+                                $"Email: {_invoice.CustomerEmail}");
                     }
-
-                    if (!string.IsNullOrWhiteSpace(
-                            _invoice.CustomerAddress))
-                    {
-                        column.Item().Text(
-                            $"Address: " +
-                            $"{_invoice.CustomerAddress}");
-                    }
-                }
-
-                if (!string.IsNullOrWhiteSpace(
-                        _invoice.CustomerVATIN))
-                {
-                    column.Item().Text(
-                        $"VATIN: {_invoice.CustomerVATIN}");
                 }
             });
     }
@@ -402,9 +387,9 @@ internal sealed class SaleInvoiceDocument : IDocument
             {
                 columns.RelativeColumn(0.55f); // #
 
-                columns.RelativeColumn(3.2f);  // Item
+                columns.RelativeColumn(3.5f);  // Item
 
-                columns.RelativeColumn(0.95f); // Quantity
+                columns.RelativeColumn(0.65f); // Qty
 
                 columns.RelativeColumn(0.85f); // Unit
 
@@ -436,7 +421,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                 header.Cell()
                     .Element(HeaderCell)
                     .AlignCenter()
-                    .Text("Quantity");
+                    .Text("Qty");
 
                 header.Cell()
                     .Element(HeaderCell)
@@ -592,13 +577,14 @@ internal sealed class SaleInvoiceDocument : IDocument
     {
         container.Column(column =>
         {
-            column.Spacing(2);
+            column.Spacing(1);
 
             column.Item()
                 .Text(item.ProductName);
 
             if (_invoice.ShowProductCode &&
-                !string.IsNullOrWhiteSpace(item.ProductCode))
+                !string.IsNullOrWhiteSpace(
+                    item.ProductCode))
             {
                 column.Item()
                     .Text($"Code: {item.ProductCode}")
@@ -606,7 +592,8 @@ internal sealed class SaleInvoiceDocument : IDocument
             }
 
             if (_invoice.ShowBarcode &&
-                !string.IsNullOrWhiteSpace(item.Barcode))
+                !string.IsNullOrWhiteSpace(
+                    item.Barcode))
             {
                 column.Item()
                     .Text($"Barcode: {item.Barcode}")
@@ -614,7 +601,8 @@ internal sealed class SaleInvoiceDocument : IDocument
             }
 
             if (_invoice.ShowStoreLocation &&
-                !string.IsNullOrWhiteSpace(item.StoreLocation))
+                !string.IsNullOrWhiteSpace(
+                    item.StoreLocation))
             {
                 column.Item()
                     .Text($"Location: {item.StoreLocation}")
@@ -655,53 +643,48 @@ internal sealed class SaleInvoiceDocument : IDocument
     private void ComposeFinancialSummary(
         IContainer container)
     {
-        container
-            .Border(0.7f)
-            .BorderColor(BorderColor)
-            .Row(row =>
+        container.Column(column =>
+        {
+            column.Spacing(3);
+
+            column.Item()
+                .AlignRight()
+                .Width(_isA5 ? 190 : 245)
+                .Border(0.7f)
+                .BorderColor(BorderColor)
+                .Padding(_cellPadding)
+                .Element(ComposeTotals);
+
+            if (!string.IsNullOrWhiteSpace(
+                    _invoice.AmountInWords))
             {
-                row.RelativeItem()
-                    .Padding(_cellPadding)
-                    .Column(column =>
+                column.Item()
+                    .Text(_invoice.AmountInWords)
+                    .Bold();
+            }
+
+            if (!_invoice.IsCancelled)
+            {
+                var paymentMethod =
+                    string.IsNullOrWhiteSpace(
+                        _invoice.PaymentMethods)
+                        ? "Not recorded"
+                        : _invoice.PaymentMethods;
+
+                column.Item()
+                    .Text(text =>
                     {
-                        column.Spacing(4);
+                        text.Span("Payment Method: ")
+                            .Bold();
 
-                        if (_invoice.ShowAmountInWords)
-                        {
-                            column.Item()
-                                .Text("Amount in words")
-                                .Bold();
-
-                            column.Item()
-                                .Text(_invoice.AmountInWords);
-                        }
-
-                        column.Item()
-                            .Text("All amounts are in OMR.")
-                            .FontSize(_fontSize - 1);
-
-                        if (_invoice.ShowPaymentDetails)
-                        {
-                            column.Item().Text(
-                                $"Payment status: " +
-                                $"{FormatPaymentStatus()}");
-
-                            if (!string.IsNullOrWhiteSpace(
-                                    _invoice.PaymentMethods))
-                            {
-                                column.Item().Text(
-                                    $"Payment method: " +
-                                    $"{_invoice.PaymentMethods}");
-                            }
-                        }
+                        text.Span(paymentMethod);
                     });
+            }
 
-                row.RelativeItem()
-                    .BorderLeft(0.7f)
-                    .BorderColor(BorderColor)
-                    .Padding(_cellPadding)
-                    .Element(ComposeTotals);
-            });
+            column.Item()
+                .Text("All amounts in OMR")
+                .FontSize(_fontSize - 1);
+        });
     }
 
     private void ComposeTotals(IContainer container)
@@ -723,13 +706,10 @@ internal sealed class SaleInvoiceDocument : IDocument
                     -_invoice.DiscountAmount);
             }
 
-            if (_invoice.LabourCharge > 0m)
-            {
-                AddTotalRow(
-                    column,
-                    "Labour Charge",
-                    _invoice.LabourCharge);
-            }
+            AddTotalRow(
+                column,
+                "Labour Charge",
+                _invoice.LabourCharge);
 
             AddTotalRow(
                 column,
@@ -745,62 +725,6 @@ internal sealed class SaleInvoiceDocument : IDocument
                 "Grand Total",
                 _invoice.GrandTotal,
                 bold: true);
-
-            if (_invoice.ShowPaymentDetails)
-            {
-                AddTotalRow(
-                    column,
-                    "Received",
-                    _invoice.AmountPaid);
-
-                AddTotalRow(
-                    column,
-                    "Invoice Balance",
-                    _invoice.BalanceDue,
-                    bold: true);
-
-                if (_invoice.UsesLivePaymentInformation)
-                {
-                    column.Item()
-                        .Text(
-                            "Payments updated: " +
-                            InvoicePdfFormatting.OmanDateTime(
-                                _invoice.RetrievedAtUtc))
-                        .FontSize(_fontSize - 1);
-                }
-                else
-                {
-                    column.Item()
-                        .Text("Historical payment amounts")
-                        .FontSize(_fontSize - 1);
-                }
-            }
-
-            if (_invoice.ShowCustomerBalance &&
-                _invoice.CustomerId.HasValue)
-            {
-                column.Item()
-                    .LineHorizontal(0.5f)
-                    .LineColor(BorderColor);
-
-                AddTotalRow(
-                    column,
-                    "Previous Balance",
-                    _invoice.PreviousBalance);
-
-                AddTotalRow(
-                    column,
-                    "Balance incl. Previous",
-                    _invoice.CustomerBalance,
-                    bold: true);
-
-                column.Item()
-                    .Text(
-                        "Previous balance captured with " +
-                        "this invoice revision; not a live " +
-                        "customer account statement.")
-                    .FontSize(_fontSize - 1);
-            }
         });
     }
 
@@ -828,178 +752,37 @@ internal sealed class SaleInvoiceDocument : IDocument
         });
     }
 
-    private string FormatPaymentStatus()
+    private void ComposeTerms(IContainer container)
     {
-        return _invoice.PaymentStatus switch
-        {
-            "PartiallyPaid" => "Partially Paid",
-
-            "Paid" => "Paid",
-
-            "Unpaid" => "Unpaid",
-
-            _ => _invoice.PaymentStatus
-        };
-    }
-
-
-    private void ComposePayments(IContainer container)
-    {
-        container.Column(column =>
-        {
-            column.Spacing(3);
-
-            column.Item()
-                .Text("Payment Details")
-                .Bold();
-
-            column.Item().Table(table =>
-            {
-                table.ColumnsDefinition(columns =>
-                {
-                    columns.RelativeColumn(1.2f);
-
-                    columns.RelativeColumn();
-
-                    columns.RelativeColumn(1.5f);
-
-                    columns.RelativeColumn();
-                });
-
-                table.Header(header =>
-                {
-                    header.Cell()
-                        .Element(HeaderCell)
-                        .Text("Date");
-
-                    header.Cell()
-                        .Element(HeaderCell)
-                        .Text("Method");
-
-                    header.Cell()
-                        .Element(HeaderCell)
-                        .Text("Reference");
-
-                    header.Cell()
-                        .Element(HeaderCell)
-                        .AlignRight()
-                        .Text("Amount");
-                });
-
-                foreach (var payment in _invoice.Payments)
-                {
-                    table.Cell()
-                        .Element(BodyCell)
-                        .Text(
-                            InvoicePdfFormatting.Date(
-                                payment.PaidAt));
-
-                    table.Cell()
-                        .Element(BodyCell)
-                        .Text(payment.PaymentMethod);
-
-                    table.Cell()
-                        .Element(BodyCell)
-                        .Text(
-                            payment.PaymentReference ?? "-");
-
-                    table.Cell()
-                        .Element(BodyCell)
-                        .AlignRight()
-                        .Text(
-                            InvoicePdfFormatting.Money(
-                                payment.Amount));
-                }
-            });
-        });
-    }
-
-    private void ComposeTermsAndBankDetails(
-        IContainer container)
-    {
-        var hasBankDetails =
-            _invoice.ShowBankDetails &&
-            (
-                !string.IsNullOrWhiteSpace(_invoice.BankName) ||
-                !string.IsNullOrWhiteSpace(
-                    _invoice.BankAccountNumber) ||
-                !string.IsNullOrWhiteSpace(
-                    _invoice.BankAccountHolderName)
-            );
-
         container
             .Border(0.7f)
             .BorderColor(BorderColor)
-            .Row(row =>
+            .Padding(_cellPadding)
+            .Column(column =>
             {
-                row.RelativeItem()
-                    .Padding(_cellPadding)
-                    .Column(column =>
-                    {
-                        column.Spacing(4);
+                column.Spacing(2);
 
-                        if (!string.IsNullOrWhiteSpace(
-                                _invoice.TermsAndConditions))
-                        {
-                            column.Item()
-                                .Text("Terms and conditions")
-                                .Bold();
-
-                            column.Item()
-                                .Text(
-                                    _invoice.TermsAndConditions);
-                        }
-
-                        if (!string.IsNullOrWhiteSpace(
-                                _invoice.FooterText))
-                        {
-                            column.Item()
-                                .Text(_invoice.FooterText);
-                        }
-                    });
-
-                if (hasBankDetails)
+                if (!string.IsNullOrWhiteSpace(
+                        _invoice.TermsAndConditions))
                 {
-                    row.RelativeItem()
-                        .BorderLeft(0.7f)
-                        .BorderColor(BorderColor)
-                        .Padding(_cellPadding)
-                        .Column(column =>
-                        {
-                            column.Spacing(3);
+                    column.Item()
+                        .Text("Terms and Conditions")
+                        .Bold();
 
-                            column.Item()
-                                .Text("Company's Bank Details")
-                                .Bold();
+                    column.Item()
+                        .Text(_invoice.TermsAndConditions)
+                        .FontSize(_fontSize - 1);
+                }
 
-                            if (!string.IsNullOrWhiteSpace(
-                                    _invoice.BankName))
-                            {
-                                column.Item().Text(
-                                    $"Bank Name: " +
-                                    $"{_invoice.BankName}");
-                            }
-
-                            if (!string.IsNullOrWhiteSpace(
-                                    _invoice.BankAccountNumber))
-                            {
-                                column.Item().Text(
-                                    $"Account No: " +
-                                    $"{_invoice.BankAccountNumber}");
-                            }
-
-                            if (!string.IsNullOrWhiteSpace(
-                                    _invoice.BankAccountHolderName))
-                            {
-                                column.Item().Text(
-                                    $"Account Holder: " +
-                                    $"{_invoice.BankAccountHolderName}");
-                            }
-                        });
+                if (!string.IsNullOrWhiteSpace(
+                        _invoice.FooterText))
+                {
+                    column.Item()
+                        .Text(_invoice.FooterText)
+                        .FontSize(_fontSize - 1);
                 }
             });
     }
-
 
     private void ComposeFooter(IContainer container)
     {

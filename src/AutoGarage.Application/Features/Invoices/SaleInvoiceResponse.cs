@@ -117,7 +117,7 @@ public sealed class SaleInvoiceResponse
 
     public bool UsesLivePaymentInformation { get; set; }
 
-    public string? Notes { get; set; }
+    public string? Notes { get; set; } = "Thanks For Choosing Us !";
 
     public string InvoiceTitle { get; set; } =
         "Tax Invoice";

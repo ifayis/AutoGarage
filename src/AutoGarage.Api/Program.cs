@@ -126,6 +126,7 @@ builder.Services.AddScoped<ISaleInvoiceSnapshotService, SaleInvoiceSnapshotServi
 builder.Services.AddScoped<ISaleInvoiceRepository, SaleInvoiceRepository>();
 builder.Services.AddScoped<ISaleInvoiceService, SaleInvoiceService>();
 builder.Services.AddScoped<ISaleInvoicePdfService, SaleInvoicePdfService>();
+builder.Services.AddScoped<ISaleReceiptPdfService, SaleReceiptPdfService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

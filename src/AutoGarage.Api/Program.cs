@@ -122,6 +122,9 @@ builder.Services.AddScoped<ISystemSettingsRepository, SystemSettingsRepository>(
 builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
 builder.Services.AddScoped<ISettingsSummaryService, SettingsSummaryService>();
 builder.Services.AddScoped<ISaleInvoiceSnapshotService, SaleInvoiceSnapshotService>();
+builder.Services.AddScoped<ISaleInvoiceRepository, SaleInvoiceRepository>();
+builder.Services.AddScoped<ISaleInvoiceService, SaleInvoiceService>();
+builder.Services.AddScoped<ISaleInvoiceSnapshotService, SaleInvoiceSnapshotService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

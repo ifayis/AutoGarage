@@ -15,6 +15,7 @@ using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Security;
 using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Infrastructure.Data;
+using AutoGarage.Infrastructure.Documents.Invoices;
 using AutoGarage.Infrastructure.Repositories;
 using AutoGarage.Infrastructure.Security;
 using AutoGarage.Infrastructure.Services;
@@ -124,7 +125,7 @@ builder.Services.AddScoped<ISettingsSummaryService, SettingsSummaryService>();
 builder.Services.AddScoped<ISaleInvoiceSnapshotService, SaleInvoiceSnapshotService>();
 builder.Services.AddScoped<ISaleInvoiceRepository, SaleInvoiceRepository>();
 builder.Services.AddScoped<ISaleInvoiceService, SaleInvoiceService>();
-builder.Services.AddScoped<ISaleInvoiceSnapshotService, SaleInvoiceSnapshotService>();
+builder.Services.AddScoped<ISaleInvoicePdfService, SaleInvoicePdfService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(
@@ -172,6 +173,8 @@ builder.Services.AddAuthorization();
 
 QuestPDF.Settings.License =
     QuestPDF.Infrastructure.LicenseType.Community;
+
+InvoicePdfFontConfiguration.Initialize();
 
 var app = builder.Build();
 

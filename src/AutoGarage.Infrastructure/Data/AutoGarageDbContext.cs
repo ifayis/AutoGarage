@@ -41,7 +41,8 @@ public sealed class AutoGarageDbContext : DbContext
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<PurchasePayment> PurchasePayments => Set<PurchasePayment>();
     public DbSet<StoreRoomLocation> StoreRoomLocations => Set<StoreRoomLocation>();
-
+    public DbSet<SaleInvoiceSnapshot> SaleInvoiceSnapshots => Set<SaleInvoiceSnapshot>();
+    public DbSet<SaleInvoiceItemSnapshot> SaleInvoiceItemSnapshots => Set<SaleInvoiceItemSnapshot>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -759,6 +760,259 @@ public sealed class AutoGarageDbContext : DbContext
                 .IsRequired();
         });
 
+        // Historical sale invoice snapshots
+        modelBuilder.Entity<SaleInvoiceSnapshot>(e =>
+        {
+            e.ToTable("SaleInvoiceSnapshots", "dbo", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_SaleInvoiceSnapshots_RevisionNumber",
+                    "[RevisionNumber] >= 1");
+
+                table.HasCheckConstraint(
+                    "CK_SaleInvoiceSnapshots_CurrencyCode",
+                    "[CurrencyCode] = 'OMR'");
+            });
+
+            e.HasKey(x => x.SaleInvoiceSnapshotId);
+
+            e.Property(x => x.SaleInvoiceSnapshotId)
+                .ValueGeneratedNever();
+
+            e.HasOne(x => x.Sale)
+                .WithMany()
+                .HasForeignKey(x => x.SaleId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(x => new
+            {
+                x.SaleId,
+                x.RevisionNumber
+            })
+            .IsUnique()
+            .HasDatabaseName(
+                "UQ_SaleInvoiceSnapshots_Sale_Revision");
+
+            e.HasIndex(x => x.InvoiceNumber)
+                .HasDatabaseName(
+                    "IX_SaleInvoiceSnapshots_InvoiceNumber");
+
+            e.Property(x => x.InvoiceNumber)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            e.Property(x => x.CurrencyCode)
+                .HasMaxLength(3)
+                .IsRequired();
+
+            e.Property(x => x.SaleDate)
+                .HasColumnType("datetime2");
+
+            e.Property(x => x.CapturedAtUtc)
+                .HasColumnType("datetime2");
+
+            // Company details
+
+            e.Property(x => x.CompanyName)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            e.Property(x => x.ArabicCompanyName)
+                .HasMaxLength(250);
+
+            e.Property(x => x.CompanyPhone1)
+                .HasMaxLength(30);
+
+            e.Property(x => x.CompanyPhone2)
+                .HasMaxLength(30);
+
+            e.Property(x => x.CompanyEmail)
+                .HasMaxLength(250);
+
+            e.Property(x => x.CompanyCRNumber)
+                .HasMaxLength(50);
+
+            e.Property(x => x.CompanyVATIN)
+                .HasMaxLength(50);
+
+            e.Property(x => x.CompanyPOBox)
+                .HasMaxLength(30);
+
+            e.Property(x => x.CompanyPostalCode)
+                .HasMaxLength(20);
+
+            e.Property(x => x.CompanyAddressLine1)
+                .HasMaxLength(250);
+
+            e.Property(x => x.CompanyAddressLine2)
+                .HasMaxLength(250);
+
+            e.Property(x => x.CompanyCity)
+                .HasMaxLength(100);
+
+            e.Property(x => x.CompanyCountry)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            e.Property(x => x.CompanyLogo)
+                .HasColumnType("varbinary(max)");
+
+            // Bank details
+
+            e.Property(x => x.BankName)
+                .HasMaxLength(150);
+
+            e.Property(x => x.BankAccountNumber)
+                .HasMaxLength(50);
+
+            e.Property(x => x.BankAccountHolderName)
+                .HasMaxLength(250);
+
+            // Customer details
+
+            e.Property(x => x.CustomerName)
+                .IsRequired();
+
+            // Financial details
+
+            e.Property(x => x.SubTotal)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.DiscountAmount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.LabourCharge)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.VATAmount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.GrandTotal)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.AmountPaid)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.BalanceDue)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.PreviousBalance)
+                .HasPrecision(28, 3);
+
+            e.Property(x => x.CustomerBalance)
+                .HasPrecision(28, 3);
+
+            e.Property(x => x.PaymentMethods)
+                .HasMaxLength(250);
+
+            // Invoice appearance
+
+            e.Property(x => x.InvoiceTitle)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            e.Property(x => x.PaperSize)
+                .HasMaxLength(10)
+                .IsRequired();
+
+            e.Property(x => x.CashierName)
+                .HasMaxLength(250);
+
+            e.Property(x => x.TermsAndConditions)
+                .HasMaxLength(2000);
+
+            e.Property(x => x.FooterText)
+                .HasMaxLength(500);
+
+            e.HasMany(x => x.Items)
+                .WithOne(x => x.InvoiceSnapshot)
+                .HasForeignKey(x => x.SaleInvoiceSnapshotId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Historical invoice item snapshots
+        modelBuilder.Entity<SaleInvoiceItemSnapshot>(e =>
+        {
+            e.ToTable("SaleInvoiceItemSnapshots", "dbo", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_SaleInvoiceItemSnapshots_Quantity",
+                    "[Quantity] > 0");
+
+                table.HasCheckConstraint(
+                    "CK_SaleInvoiceItemSnapshots_LineNumber",
+                    "[LineNumber] >= 1");
+
+                table.HasCheckConstraint(
+                    "CK_SaleInvoiceItemSnapshots_VATRate",
+                    "[VATRate] BETWEEN 0 AND 100");
+            });
+
+            e.HasKey(x => x.SaleInvoiceItemSnapshotId);
+
+            e.Property(x => x.SaleInvoiceItemSnapshotId)
+                .ValueGeneratedNever();
+
+            e.HasIndex(x => new
+            {
+                x.SaleInvoiceSnapshotId,
+                x.LineNumber
+            })
+            .IsUnique()
+            .HasDatabaseName(
+                "UQ_SaleInvoiceItemSnapshots_LineNumber");
+
+            e.HasIndex(x => new
+            {
+                x.SaleInvoiceSnapshotId,
+                x.SaleItemId
+            })
+            .IsUnique()
+            .HasDatabaseName(
+                "UQ_SaleInvoiceItemSnapshots_SaleItem");
+
+            e.Property(x => x.ProductCode)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            e.Property(x => x.ProductName)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            e.Property(x => x.Brand)
+                .HasMaxLength(150);
+
+            e.Property(x => x.Unit)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            e.Property(x => x.Barcode)
+                .HasMaxLength(150);
+
+            e.Property(x => x.StoreLocation)
+                .HasMaxLength(500);
+
+            e.Property(x => x.UnitSellingPrice)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.SubTotal)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.DiscountAmount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.TaxableAmount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.VATRate)
+                .HasPrecision(9, 4);
+
+            e.Property(x => x.VATAmount)
+                .HasPrecision(18, 3);
+
+            e.Property(x => x.LineTotal)
+                .HasPrecision(18, 3);
+        });
 
 
         ExpenseCategorySeed.Seed(modelBuilder);

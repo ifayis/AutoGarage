@@ -1076,6 +1076,340 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.ToTable("Sales");
                 });
 
+            modelBuilder.Entity("AutoGarage.Domain.Entities.SaleInvoiceItemSnapshot", b =>
+                {
+                    b.Property<Guid>("SaleInvoiceItemSnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Barcode")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Brand")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("LineTotal")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("ProductCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SaleInvoiceSnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SaleItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StoreLocation")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("SubTotal")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal>("TaxableAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<decimal>("UnitSellingPrice")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal>("VATAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal>("VATRate")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)");
+
+                    b.HasKey("SaleInvoiceItemSnapshotId");
+
+                    b.HasIndex("SaleInvoiceSnapshotId", "LineNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_SaleInvoiceItemSnapshots_LineNumber");
+
+                    b.HasIndex("SaleInvoiceSnapshotId", "SaleItemId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_SaleInvoiceItemSnapshots_SaleItem");
+
+                    b.ToTable("SaleInvoiceItemSnapshots", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_SaleInvoiceItemSnapshots_LineNumber", "[LineNumber] >= 1");
+
+                            t.HasCheckConstraint("CK_SaleInvoiceItemSnapshots_Quantity", "[Quantity] > 0");
+
+                            t.HasCheckConstraint("CK_SaleInvoiceItemSnapshots_VATRate", "[VATRate] BETWEEN 0 AND 100");
+                        });
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.SaleInvoiceSnapshot", b =>
+                {
+                    b.Property<Guid>("SaleInvoiceSnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("AmountPaid")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("ArabicCompanyName")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<decimal>("BalanceDue")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("BankAccountHolderName")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("BankAccountNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime>("CapturedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CashierName")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("CompanyAddressLine1")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("CompanyAddressLine2")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("CompanyCRNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("CompanyCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("CompanyCountry")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("CompanyEmail")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<byte[]>("CompanyLogo")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("CompanyName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("CompanyPOBox")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("CompanyPhone1")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("CompanyPhone2")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("CompanyPostalCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("CompanyVATIN")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("CustomerAddress")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal>("CustomerBalance")
+                        .HasPrecision(28, 3)
+                        .HasColumnType("decimal(28,3)");
+
+                    b.Property<string>("CustomerEmail")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CustomerMobileNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CustomerName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CustomerVATIN")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("FooterText")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("GrandTotal")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("InvoiceNumber")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("InvoiceTitle")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("IsLegacyReconstruction")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("LabourCharge")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PaperSize")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("PaymentMethods")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<decimal>("PreviousBalance")
+                        .HasPrecision(28, 3)
+                        .HasColumnType("decimal(28,3)");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("SaleDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("ShowAmountInWords")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowBankDetails")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowBarcode")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowCRNumber")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowCashierName")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowCompanyLogo")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowCustomerBalance")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowCustomerDetails")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowPaymentDetails")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowProductCode")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowStoreLocation")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowVAT")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowVATIN")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("SubTotal")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("TermsAndConditions")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal>("VATAmount")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.HasKey("SaleInvoiceSnapshotId");
+
+                    b.HasIndex("InvoiceNumber")
+                        .HasDatabaseName("IX_SaleInvoiceSnapshots_InvoiceNumber");
+
+                    b.HasIndex("SaleId", "RevisionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_SaleInvoiceSnapshots_Sale_Revision");
+
+                    b.ToTable("SaleInvoiceSnapshots", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_SaleInvoiceSnapshots_CurrencyCode", "[CurrencyCode] = 'OMR'");
+
+                            t.HasCheckConstraint("CK_SaleInvoiceSnapshots_RevisionNumber", "[RevisionNumber] >= 1");
+                        });
+                });
+
             modelBuilder.Entity("AutoGarage.Domain.Entities.SaleItem", b =>
                 {
                     b.Property<Guid>("SaleItemId")
@@ -1672,6 +2006,28 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("AutoGarage.Domain.Entities.SaleInvoiceItemSnapshot", b =>
+                {
+                    b.HasOne("AutoGarage.Domain.Entities.SaleInvoiceSnapshot", "InvoiceSnapshot")
+                        .WithMany("Items")
+                        .HasForeignKey("SaleInvoiceSnapshotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("InvoiceSnapshot");
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.SaleInvoiceSnapshot", b =>
+                {
+                    b.HasOne("AutoGarage.Domain.Entities.Sale", "Sale")
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Sale");
+                });
+
             modelBuilder.Entity("AutoGarage.Domain.Entities.SaleItem", b =>
                 {
                     b.HasOne("AutoGarage.Domain.Entities.Product", "Product")
@@ -1809,6 +2165,11 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Navigation("Payments");
 
                     b.Navigation("SaleItems");
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.SaleInvoiceSnapshot", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("AutoGarage.Domain.Entities.SaleItem", b =>

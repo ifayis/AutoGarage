@@ -1,5 +1,6 @@
 ﻿
 using AutoGarage.Application.Interfaces.Repositories;
+using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Constants;
 using AutoGarage.Domain.Entities;
 using AutoGarage.Infrastructure.Data;
@@ -13,11 +14,16 @@ public sealed class SaleRepository : ISaleRepository
 {
     private readonly AutoGarageDbContext _context;
 
-    public SaleRepository(AutoGarageDbContext context)
+    private readonly ISaleInvoiceSnapshotService
+        _invoiceSnapshotService;
+
+    public SaleRepository(
+        AutoGarageDbContext context,
+        ISaleInvoiceSnapshotService invoiceSnapshotService)
     {
         _context = context;
+        _invoiceSnapshotService = invoiceSnapshotService;
     }
-
     public async Task<(IReadOnlyList<Sale> Items, int TotalCount)> GetAllAsync(
         string? search,
         DateTime? fromDate,
@@ -355,16 +361,32 @@ public sealed class SaleRepository : ISaleRepository
 
             sale.UpdatedAt = now;
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await _context.SaveChangesAsync(
+                cancellationToken);
 
-            return await GetByIdAsync(sale.SaleId, cancellationToken);
+
+            await _invoiceSnapshotService.CaptureAsync(
+                sale,
+                isNewSale: true,
+                cancellationToken: cancellationToken);
+
+            await _context.SaveChangesAsync(
+                cancellationToken);
+
+            await transaction.CommitAsync(
+                cancellationToken);
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(
+                CancellationToken.None);
+
             throw;
         }
+
+        return await GetByIdAsync(
+            sale.SaleId,
+            cancellationToken);
     }
 
 
@@ -432,17 +454,24 @@ public sealed class SaleRepository : ISaleRepository
 
             _context.SalePayments.Add(payment);
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await _context.SaveChangesAsync(
+                cancellationToken);
 
-            return await GetByIdAsync(saleId, cancellationToken);
+            await transaction.CommitAsync(
+                cancellationToken);
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(
+                CancellationToken.None);
+
             throw;
         }
-    }
+
+        return await GetByIdAsync(
+            saleId,
+            cancellationToken);
+    }  
 
     public async Task<Sale?> UpdateAsync(
     Guid id,
@@ -493,6 +522,23 @@ public sealed class SaleRepository : ISaleRepository
                 if (!customerExists)
                     throw new ArgumentException(
                         "The selected customer is unavailable.");
+            }
+
+            var hasInvoiceSnapshot = await _context
+                .SaleInvoiceSnapshots
+                .AnyAsync(
+                    x => x.SaleId == sale.SaleId,
+                    cancellationToken);
+
+            if (!hasInvoiceSnapshot)
+            {
+                await _invoiceSnapshotService.CaptureAsync(
+                    sale,
+                    isNewSale: false,
+                    cancellationToken: cancellationToken);
+
+                await _context.SaveChangesAsync(
+                    cancellationToken);
             }
 
             sale.CustomerId = customerId;
@@ -557,17 +603,32 @@ public sealed class SaleRepository : ISaleRepository
                 + sale.LabourCharge
                 - sale.CostOfGoodsSold);
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await _context.SaveChangesAsync(
+                cancellationToken);
 
-            return await GetByIdAsync(id, cancellationToken);
+            await _invoiceSnapshotService.CaptureAsync(
+                sale,
+                isNewSale: false,
+                cancellationToken: cancellationToken);
+
+            await _context.SaveChangesAsync(
+                cancellationToken);
+
+            await transaction.CommitAsync(
+                cancellationToken);
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(
+                CancellationToken.None);
+
             throw;
         }
-    }
+
+        return await GetByIdAsync(
+            id,
+            cancellationToken);
+    }   
 
     public async Task<bool> SetDeletedAsync(
         Guid id,
@@ -771,13 +832,51 @@ public sealed class SaleRepository : ISaleRepository
                 });
             }
 
+            // Preserve legacy invoice data before cancellation.
+
+            if (isDeleted)
+            {
+                var hasSnapshot = await _context
+                    .SaleInvoiceSnapshots
+                    .AnyAsync(
+                        x => x.SaleId == sale.SaleId,
+                        cancellationToken);
+
+                if (!hasSnapshot)
+                {
+                    await _invoiceSnapshotService.CaptureAsync(
+                        sale,
+                        isNewSale: false,
+                        cancellationToken: cancellationToken);
+                }
+            }
+
             sale.IsDeleted = isDeleted;
+
             sale.DeletedAt = isDeleted ? now : null;
-            sale.Status = isDeleted ? "Cancelled" : "Completed";
+
+            sale.Status = isDeleted
+                ? "Cancelled"
+                : "Completed";
+
             sale.UpdatedAt = now;
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await _context.SaveChangesAsync(
+                cancellationToken);
+
+            if (!isDeleted)
+            {
+                await _invoiceSnapshotService.CaptureAsync(
+                    sale,
+                    isNewSale: false,
+                    cancellationToken: cancellationToken);
+
+                await _context.SaveChangesAsync(
+                    cancellationToken);
+            }
+
+            await transaction.CommitAsync(
+                cancellationToken);
 
             return true;
         }

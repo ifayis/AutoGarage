@@ -238,13 +238,6 @@ internal sealed class SaleInvoiceDocument : IDocument
                     .Text(address);
             }
 
-            if (!string.IsNullOrWhiteSpace(
-                    _invoice.CompanyEmail))
-            {
-                column.Item()
-                    .Text($"Email: {_invoice.CompanyEmail}");
-            }
-
             if ((_invoice.ShowVATIN ||
                  _invoice.VATAmount > 0m ||
                  _invoice.Items.Any(x => x.VATRate > 0m)) &&
@@ -365,14 +358,6 @@ internal sealed class SaleInvoiceDocument : IDocument
                             .Text(
                                 $"Mobile: " +
                                 $"{_invoice.CustomerMobileNumber}");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(
-                            _invoice.CustomerEmail))
-                    {
-                        column.Item()
-                            .Text(
-                                $"Email: {_invoice.CustomerEmail}");
                     }
                 }
             });

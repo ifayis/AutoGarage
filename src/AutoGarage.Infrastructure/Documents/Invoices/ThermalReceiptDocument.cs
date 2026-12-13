@@ -142,10 +142,6 @@ public sealed class ThermalReceiptDocument : IDocument
 
             AddCenteredText(
                 column,
-                _invoice.CompanyEmail);
-
-            AddCenteredText(
-                column,
                 Prefix("P.O. Box", _invoice.CompanyPOBox));
 
             AddCenteredText(
@@ -237,12 +233,6 @@ public sealed class ThermalReceiptDocument : IDocument
                     Prefix(
                         "Mobile",
                         _invoice.CustomerMobileNumber));
-
-                AddText(
-                    column,
-                    Prefix(
-                        "Email",
-                        _invoice.CustomerEmail));
             }
         });
     }
@@ -428,18 +418,6 @@ public sealed class ThermalReceiptDocument : IDocument
             column.Spacing(3);
 
             if (!string.IsNullOrWhiteSpace(
-                    _invoice.Notes))
-            {
-                column.Item()
-                    .Text("Notes")
-                    .Bold();
-
-                AddText(
-                    column,
-                    _invoice.Notes);
-            }
-
-            if (!string.IsNullOrWhiteSpace(
                     _invoice.TermsAndConditions))
             {
                 column.Item()
@@ -456,7 +434,7 @@ public sealed class ThermalReceiptDocument : IDocument
                 _invoice.FooterText);
         });
     }
-
+    
     private static void AddAmount(
         ColumnDescriptor column,
         string label,

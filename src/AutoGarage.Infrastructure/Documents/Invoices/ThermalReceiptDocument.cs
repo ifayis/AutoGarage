@@ -305,16 +305,9 @@ public sealed class ThermalReceiptDocument : IDocument
 
                         row.ConstantItem(55)
                             .AlignRight()
-                            .Text(Money(item.LineTotal))
+                            .Text(Money(item.SubTotal + item.VATAmount))
                             .Bold();
                     });
-
-                    if (item.DiscountAmount > 0m)
-                    {
-                        itemColumn.Item().Text(
-                            $"Discount: " +
-                            Money(item.DiscountAmount));
-                    }
 
                     if (_invoice.ShowVAT)
                     {

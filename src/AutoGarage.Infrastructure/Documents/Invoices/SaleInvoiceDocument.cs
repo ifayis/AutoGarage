@@ -11,8 +11,6 @@ internal sealed class SaleInvoiceDocument : IDocument
 
     private readonly bool _isA5;
 
-    private readonly bool _hasDiscount;
-
     private readonly float _fontSize;
 
     private readonly float _cellPadding;
@@ -36,9 +34,6 @@ internal sealed class SaleInvoiceDocument : IDocument
         _invoice = invoice;
 
         _isA5 = paperSize == InvoicePaperSizes.A5;
-
-        _hasDiscount =
-            invoice.Items.Any(x => x.DiscountAmount > 0m);
 
         _fontSize = _isA5 ? 8f : 9f;
 
@@ -80,6 +75,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                 .FontColor(Colors.Black));
 
             page.Header()
+                .ShowOnce()
                 .Element(ComposeHeader);
 
             page.Content()
@@ -103,7 +99,15 @@ internal sealed class SaleInvoiceDocument : IDocument
                     column.Item()
                         .Element(ComposeItems);
 
+                    if (_invoice.DiscountAmount > 0m)
+                    {
+                        column.Item()
+                            .Text("")
+                            .FontSize(_fontSize - 1);
+                    }
+
                     column.Item()
+                        .ShowEntire()
                         .Element(ComposeFinancialSummary);
 
                     if (!string.IsNullOrWhiteSpace(
@@ -117,7 +121,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                 });
 
             page.Footer()
-                .PaddingTop(4)
+                .PaddingTop(5)
                 .Element(ComposeFooter);
         });
     }
@@ -371,24 +375,12 @@ internal sealed class SaleInvoiceDocument : IDocument
             table.ColumnsDefinition(columns =>
             {
                 columns.RelativeColumn(0.55f); // #
-
-                columns.RelativeColumn(3.5f);  // Item
-
+                columns.RelativeColumn(4.0f);  // Item name
                 columns.RelativeColumn(0.65f); // Qty
-
                 columns.RelativeColumn(0.85f); // Unit
-
-                columns.RelativeColumn(1.4f); // Price
-
-                if (_hasDiscount)
-                {
-                    columns.RelativeColumn(1.3f);
-                }
-
+                columns.RelativeColumn(1.4f);  // Price
                 columns.RelativeColumn(0.85f); // VAT %
-
-                columns.RelativeColumn(1.4f); // VAT amount
-
+                columns.RelativeColumn(1.4f);  // VAT Amount
                 columns.RelativeColumn(1.55f); // Amount
             });
 
@@ -417,14 +409,6 @@ internal sealed class SaleInvoiceDocument : IDocument
                     .Element(HeaderCell)
                     .AlignRight()
                     .Text("Price/ Unit");
-
-                if (_hasDiscount)
-                {
-                    header.Cell()
-                        .Element(HeaderCell)
-                        .AlignRight()
-                        .Text("Discount");
-                }
 
                 header.Cell()
                     .Element(HeaderCell)
@@ -473,16 +457,6 @@ internal sealed class SaleInvoiceDocument : IDocument
                         InvoicePdfFormatting.Money(
                             item.UnitSellingPrice));
 
-                if (_hasDiscount)
-                {
-                    table.Cell()
-                        .Element(BodyCell)
-                        .AlignRight()
-                        .Text(
-                            InvoicePdfFormatting.Money(
-                                item.DiscountAmount));
-                }
-
                 table.Cell()
                     .Element(BodyCell)
                     .AlignCenter()
@@ -502,9 +476,8 @@ internal sealed class SaleInvoiceDocument : IDocument
                     .AlignRight()
                     .Text(
                         InvoicePdfFormatting.Money(
-                            item.LineTotal));
+                            item.SubTotal + item.VATAmount));
             }
-
 
             table.Cell()
                 .ColumnSpan(2)
@@ -526,16 +499,6 @@ internal sealed class SaleInvoiceDocument : IDocument
                 .Element(TotalCell)
                 .Text(string.Empty);
 
-            if (_hasDiscount)
-            {
-                table.Cell()
-                    .Element(TotalCell)
-                    .AlignRight()
-                    .Text(
-                        InvoicePdfFormatting.Money(
-                            _invoice.DiscountAmount));
-            }
-
             table.Cell()
                 .Element(TotalCell)
                 .Text(string.Empty);
@@ -552,7 +515,8 @@ internal sealed class SaleInvoiceDocument : IDocument
                 .AlignRight()
                 .Text(
                     InvoicePdfFormatting.Money(
-                        _invoice.Items.Sum(x => x.LineTotal)));
+                        _invoice.Items.Sum(
+                            x => x.SubTotal + x.VATAmount)));
         });
     }
 

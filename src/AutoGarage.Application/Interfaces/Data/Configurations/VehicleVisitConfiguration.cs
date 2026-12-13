@@ -55,9 +55,10 @@ public sealed class VehicleVisitConfiguration
             x.VehicleId,
             x.VisitDate
         })
+            .IsUnique()
             .IsDescending(false, true)
             .HasDatabaseName(
-                "IX_VehicleVisits_VehicleId_VisitDate");
+                "UQ_VehicleVisits_VehicleId_VisitDate");
 
         builder.HasIndex(x => new
         {

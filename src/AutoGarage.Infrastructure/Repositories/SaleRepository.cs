@@ -198,6 +198,10 @@ public sealed class SaleRepository : ISaleRepository
                     "Each product must appear only once in a sale.");
             }
 
+            await ValidateCompanyVatInAsync(
+                sale,
+                cancellationToken);
+
             var productIds = sale.SaleItems
                 .Select(x => x.ProductId)
                 .Distinct()
@@ -832,8 +836,6 @@ public sealed class SaleRepository : ISaleRepository
                 });
             }
 
-            // Preserve legacy invoice data before cancellation.
-
             if (isDeleted)
             {
                 var hasSnapshot = await _context
@@ -886,6 +888,40 @@ public sealed class SaleRepository : ISaleRepository
             throw;
         }
     }
+
+    private async Task ValidateCompanyVatInAsync(
+        Sale sale,
+        CancellationToken cancellationToken)
+    {
+        var requiresVatIn =
+            sale.VATAmount > 0m ||
+            sale.SaleItems.Any(x => x.VATRate > 0m);
+
+        if (!requiresVatIn)
+            return;
+
+        var companies = await _context.CompanySettings
+            .AsNoTracking()
+            .Select(x => x.VATIN)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+
+        if (companies.Count > 1)
+        {
+            throw new InvalidOperationException(
+                "Multiple company settings records exist.");
+        }
+
+        var vatin = companies.SingleOrDefault();
+
+        if (string.IsNullOrWhiteSpace(vatin))
+        {
+            throw new InvalidOperationException(
+                "Company VATIN is required before creating a taxable sale. " +
+                "Please update the company settings.");
+        }
+    }
+
     private static decimal RoundMoney(decimal amount) =>
         Math.Round(amount, 3, MidpointRounding.AwayFromZero);
 }

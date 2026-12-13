@@ -78,6 +78,15 @@ public sealed class SaleInvoiceSnapshotService
                 cancellationToken)
             : CreateRevision(previousSnapshot);
 
+        if (previousSnapshot != null &&
+            sale.VATAmount > 0m &&
+            string.IsNullOrWhiteSpace(snapshot.CompanyVATIN))
+        {
+            throw new InvalidOperationException(
+                "A taxable invoice revision requires a valid " +
+                "company VATIN in the original invoice snapshot.");
+        }
+
         snapshot.SaleInvoiceSnapshotId = Guid.NewGuid();
 
         snapshot.SaleId = sale.SaleId;
@@ -106,9 +115,6 @@ public sealed class SaleInvoiceSnapshotService
 
         snapshot.Notes = sale.Notes;
 
-        // Preserve original customer information when
-        // the assigned customer has not changed.
-
         if (previousSnapshot == null ||
             previousSnapshot.CustomerId != sale.CustomerId)
         {
@@ -117,8 +123,6 @@ public sealed class SaleInvoiceSnapshotService
                 sale.CustomerId,
                 cancellationToken);
         }
-
-        // Read persisted payments inside the sale transaction.
 
         var payments = await _context.SalePayments
             .AsNoTracking()
@@ -170,8 +174,6 @@ public sealed class SaleInvoiceSnapshotService
         ValidateFinancialAmounts(snapshot);
 
         _context.SaleInvoiceSnapshots.Add(snapshot);
-
-        // SaveChanges and Commit are handled by SaleRepository.
     }
 
     private async Task<SaleInvoiceSnapshot>
@@ -193,6 +195,16 @@ public sealed class SaleInvoiceSnapshotService
 
         var company = companies.SingleOrDefault()
             ?? new CompanySettings();
+
+        if (isNewSale &&
+            (sale.VATAmount > 0m ||
+             sale.SaleItems.Any(x => x.VATRate > 0m)) &&
+            string.IsNullOrWhiteSpace(company.VATIN))
+        {
+            throw new InvalidOperationException(
+                "Company VATIN is required before creating a taxable sale. " +
+                "Please update the company settings.");
+        }
 
         var invoiceSettings = await _context.InvoiceSettings
             .AsNoTracking()

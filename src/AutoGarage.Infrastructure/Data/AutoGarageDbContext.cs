@@ -1,5 +1,6 @@
 ﻿
 using AutoGarage.Domain.Entities;
+using AutoGarage.Infrastructure.Data.Configurations;
 using AutoGarage.Infrastructure.Data.Seeds;
 using Microsoft.EntityFrameworkCore;
 
@@ -43,9 +44,18 @@ public sealed class AutoGarageDbContext : DbContext
     public DbSet<StoreRoomLocation> StoreRoomLocations => Set<StoreRoomLocation>();
     public DbSet<SaleInvoiceSnapshot> SaleInvoiceSnapshots => Set<SaleInvoiceSnapshot>();
     public DbSet<SaleInvoiceItemSnapshot> SaleInvoiceItemSnapshots => Set<SaleInvoiceItemSnapshot>();
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    public DbSet<VehicleVisit> VehicleVisits => Set<VehicleVisit>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Vehicle Management
+        modelBuilder.ApplyConfiguration(
+            new VehicleConfiguration());
+        modelBuilder.ApplyConfiguration(
+            new VehicleVisitConfiguration());
 
         // Categories
         modelBuilder.Entity<Category>(e =>

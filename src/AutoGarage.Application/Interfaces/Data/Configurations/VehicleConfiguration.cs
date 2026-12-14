@@ -14,6 +14,10 @@ public sealed class VehicleConfiguration
             table.HasCheckConstraint(
                 "CK_Vehicles_Odometer",
                 "[Odometer] >= 0");
+
+            table.HasCheckConstraint(
+                "CK_Vehicles_Model",
+                "[Model] >= 1900 AND [Model] <= 9999");
         });
 
         builder.HasKey(x => x.VehicleId)
@@ -30,12 +34,12 @@ public sealed class VehicleConfiguration
             .HasMaxLength(100)
             .IsRequired();
 
-        builder.Property(x => x.Category)
-            .HasMaxLength(100)
+        builder.Property(x => x.VehicleName)
+            .HasMaxLength(150)
             .IsRequired();
 
         builder.Property(x => x.Model)
-            .HasMaxLength(150)
+            .HasColumnType("int")
             .IsRequired();
 
         builder.Property(x => x.Odometer)
@@ -70,9 +74,9 @@ public sealed class VehicleConfiguration
             .HasDatabaseName(
                 "IX_Vehicles_Manufacturer");
 
-        builder.HasIndex(x => x.Category)
+        builder.HasIndex(x => x.VehicleName)
             .HasDatabaseName(
-                "IX_Vehicles_Category");
+                "IX_Vehicles_VehicleName");
 
         builder.HasIndex(x => x.Model)
             .HasDatabaseName(

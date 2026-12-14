@@ -22,7 +22,7 @@ public interface IVehicleService
 
     Task<VehicleSuggestionsResponse> GetSuggestionsAsync(
         string? manufacturer = null,
-        string? category = null,
+        string? vehicleName = null,
         CancellationToken cancellationToken = default);
 
     // Vehicle commands

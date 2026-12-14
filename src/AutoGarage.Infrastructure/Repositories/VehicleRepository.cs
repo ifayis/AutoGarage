@@ -57,20 +57,24 @@ public sealed class VehicleRepository : IVehicleRepository
                     .ToArray())
                 .ToUpperInvariant();
 
+            var isModelSearch = int.TryParse(
+                search,
+                out var modelYear);
+
             if (!string.IsNullOrWhiteSpace(registrationSearch))
             {
                 query = query.Where(x =>
                     x.RegistrationNumber.Contains(registrationSearch) ||
                     x.Manufacturer.Contains(search) ||
-                    x.Category.Contains(search) ||
-                    x.Model.Contains(search));
+                    x.VehicleName.Contains(search) ||
+                    (isModelSearch && x.Model == modelYear));
             }
             else
             {
                 query = query.Where(x =>
                     x.Manufacturer.Contains(search) ||
-                    x.Category.Contains(search) ||
-                    x.Model.Contains(search));
+                    x.VehicleName.Contains(search) ||
+                    (isModelSearch && x.Model == modelYear));
             }
         }
 
@@ -82,16 +86,17 @@ public sealed class VehicleRepository : IVehicleRepository
                 x => x.Manufacturer == manufacturer);
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Category))
+        if (!string.IsNullOrWhiteSpace(request.VehicleName))
         {
-            var category = request.Category.Trim();
+            var vehicleName = request.VehicleName.Trim();
 
-            query = query.Where(x => x.Category == category);
+            query = query.Where(
+                x => x.VehicleName == vehicleName);
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Model))
+        if (request.Model.HasValue)
         {
-            var model = request.Model.Trim();
+            var model = request.Model.Value;
 
             query = query.Where(x => x.Model == model);
         }
@@ -199,10 +204,10 @@ public sealed class VehicleRepository : IVehicleRepository
     }
 
     public async Task<VehicleSuggestionsResponse>
-        GetSuggestionsAsync(
-            string? manufacturer = null,
-            string? category = null,
-            CancellationToken cancellationToken = default)
+    GetSuggestionsAsync(
+        string? manufacturer = null,
+        string? vehicleName = null,
+        CancellationToken cancellationToken = default)
     {
         var query = _context.Vehicles
             .AsNoTracking()
@@ -214,40 +219,42 @@ public sealed class VehicleRepository : IVehicleRepository
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        var categories = await query
-            .Select(x => x.Category)
-            .Distinct()
-            .OrderBy(x => x)
-            .ToListAsync(cancellationToken);
-
-        var modelQuery = query;
+        var vehicleNameQuery = query;
 
         if (!string.IsNullOrWhiteSpace(manufacturer))
         {
             var value = manufacturer.Trim();
 
-            modelQuery = modelQuery.Where(
+            vehicleNameQuery = vehicleNameQuery.Where(
                 x => x.Manufacturer == value);
         }
 
-        if (!string.IsNullOrWhiteSpace(category))
+        var vehicleNames = await vehicleNameQuery
+            .Select(x => x.VehicleName)
+            .Distinct()
+            .OrderBy(x => x)
+            .ToListAsync(cancellationToken);
+
+        var modelQuery = vehicleNameQuery;
+
+        if (!string.IsNullOrWhiteSpace(vehicleName))
         {
-            var value = category.Trim();
+            var value = vehicleName.Trim();
 
             modelQuery = modelQuery.Where(
-                x => x.Category == value);
+                x => x.VehicleName == value);
         }
 
         var models = await modelQuery
             .Select(x => x.Model)
             .Distinct()
-            .OrderBy(x => x)
+            .OrderByDescending(x => x)
             .ToListAsync(cancellationToken);
 
         return new VehicleSuggestionsResponse
         {
             Manufacturers = manufacturers,
-            Categories = categories,
+            VehicleNames = vehicleNames,
             Models = models
         };
     }
@@ -339,8 +346,8 @@ public sealed class VehicleRepository : IVehicleRepository
         Guid vehicleId,
         string registrationNumber,
         string manufacturer,
-        string category,
-        string model,
+        string vehicleName,
+        int model,
         bool isActive,
         long? updatedBy,
         CancellationToken cancellationToken = default)
@@ -378,8 +385,8 @@ public sealed class VehicleRepository : IVehicleRepository
 
             vehicle.RegistrationNumber = registrationNumber;
             vehicle.Manufacturer = manufacturer.Trim();
-            vehicle.Category = category.Trim();
-            vehicle.Model = model.Trim();
+            vehicle.VehicleName = vehicleName.Trim();
+            vehicle.Model = model;
             vehicle.IsActive = isActive;
 
             vehicle.UpdatedAt = DateTime.UtcNow;
@@ -902,7 +909,7 @@ public sealed class VehicleRepository : IVehicleRepository
             VehicleId = x.VehicleId,
             RegistrationNumber = x.RegistrationNumber,
             Manufacturer = x.Manufacturer,
-            Category = x.Category,
+            VehicleName = x.VehicleName,
             Model = x.Model,
 
             Odometer = x.Odometer,

@@ -4,13 +4,16 @@ public sealed class VehicleResponse
 {
     public Guid VehicleId { get; set; }
 
-    public string RegistrationNumber { get; set; } = string.Empty;
+    public string RegistrationNumber { get; set; }
+        = string.Empty;
 
-    public string Manufacturer { get; set; } = string.Empty;
+    public string Manufacturer { get; set; }
+        = string.Empty;
 
-    public string Category { get; set; } = string.Empty;
+    public string VehicleName { get; set; }
+        = string.Empty;
 
-    public string Model { get; set; } = string.Empty;
+    public int Model { get; set; }
 
     public long Odometer { get; set; }
 
@@ -71,9 +74,9 @@ public sealed class VehicleSuggestionsResponse
     public IReadOnlyList<string> Manufacturers { get; set; }
         = Array.Empty<string>();
 
-    public IReadOnlyList<string> Categories { get; set; }
+    public IReadOnlyList<string> VehicleNames { get; set; }
         = Array.Empty<string>();
 
-    public IReadOnlyList<string> Models { get; set; }
-        = Array.Empty<string>();
+    public IReadOnlyList<int> Models { get; set; }
+        = Array.Empty<int>();
 }

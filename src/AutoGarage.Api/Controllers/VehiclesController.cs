@@ -89,7 +89,7 @@ public sealed class VehiclesController : ControllerBase
     [HttpGet("suggestions")]
     public async Task<IActionResult> GetSuggestions(
         [FromQuery] string? manufacturer = null,
-        [FromQuery] string? category = null,
+        [FromQuery] string? vehicleName = null,
         CancellationToken cancellationToken = default)
     {
         return await ExecuteAsync(async () =>
@@ -97,7 +97,7 @@ public sealed class VehiclesController : ControllerBase
             var result = await _vehicleService
                 .GetSuggestionsAsync(
                     manufacturer,
-                    category,
+                    vehicleName,
                     cancellationToken);
 
             return Ok(result);

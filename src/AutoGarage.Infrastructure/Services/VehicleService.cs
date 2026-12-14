@@ -11,8 +11,8 @@ public sealed class VehicleService : IVehicleService
 
     private const int MaxRegistrationLength = 50;
     private const int MaxManufacturerLength = 100;
-    private const int MaxCategoryLength = 100;
-    private const int MaxModelLength = 150;
+    private const int MaxVehicleNameLength = 150;
+    private const int MinModelYear = 1900;
     private const int MaxNotesLength = 1000;
     private const int MaxSearchLength = 150;
     private const int MaxPageSize = 100;
@@ -41,6 +41,11 @@ public sealed class VehicleService : IVehicleService
             request.FromDate,
             request.ToDate);
 
+        if (request.Model.HasValue)
+        {
+            ValidateModelYear(request.Model);
+        }
+
         var normalizedRequest = new VehicleQueryRequest
         {
             Search = NormalizeOptionalText(
@@ -53,15 +58,12 @@ public sealed class VehicleService : IVehicleService
                 MaxManufacturerLength,
                 "Manufacturer"),
 
-            Category = NormalizeOptionalText(
-                request.Category,
-                MaxCategoryLength,
-                "Category"),
+            VehicleName = NormalizeOptionalText(
+                request.VehicleName,
+                MaxVehicleNameLength,
+                "Vehicle name"),
 
-            Model = NormalizeOptionalText(
-                request.Model,
-                MaxModelLength,
-                "Model"),
+            Model = request.Model,
 
             FromDate = request.FromDate,
             ToDate = request.ToDate,
@@ -117,13 +119,13 @@ public sealed class VehicleService : IVehicleService
     }
 
     // =====================================================
-    // MANUFACTURER, CATEGORY AND MODEL SUGGESTIONS
+    // MANUFACTURER, VEHICLE NAME AND MODEL SUGGESTIONS
     // =====================================================
 
     public async Task<VehicleSuggestionsResponse>
         GetSuggestionsAsync(
             string? manufacturer = null,
-            string? category = null,
+            string? vehicleName = null,
             CancellationToken cancellationToken = default)
     {
         manufacturer = NormalizeOptionalText(
@@ -131,14 +133,14 @@ public sealed class VehicleService : IVehicleService
             MaxManufacturerLength,
             "Manufacturer");
 
-        category = NormalizeOptionalText(
-            category,
-            MaxCategoryLength,
-            "Category");
+        vehicleName = NormalizeOptionalText(
+            vehicleName,
+            MaxVehicleNameLength,
+            "Vehicle name");
 
         return await _vehicleRepository.GetSuggestionsAsync(
             manufacturer,
-            category,
+            vehicleName,
             cancellationToken);
     }
 
@@ -162,15 +164,12 @@ public sealed class VehicleService : IVehicleService
             MaxManufacturerLength,
             "Manufacturer");
 
-        var category = NormalizeRequiredText(
-            request.Category,
-            MaxCategoryLength,
-            "Category");
+        var vehicleName = NormalizeRequiredText(
+            request.VehicleName,
+            MaxVehicleNameLength,
+            "Vehicle name");
 
-        var model = NormalizeRequiredText(
-            request.Model,
-            MaxModelLength,
-            "Model");
+        var model = ValidateModelYear(request.Model);
 
         var odometer = ValidateOdometer(
             request.Odometer);
@@ -192,7 +191,7 @@ public sealed class VehicleService : IVehicleService
             RegistrationNumber = registrationNumber,
 
             Manufacturer = manufacturer,
-            Category = category,
+            VehicleName = vehicleName,
             Model = model,
 
             Odometer = odometer,
@@ -247,15 +246,12 @@ public sealed class VehicleService : IVehicleService
             MaxManufacturerLength,
             "Manufacturer");
 
-        var category = NormalizeRequiredText(
-            request.Category,
-            MaxCategoryLength,
-            "Category");
+        var vehicleName = NormalizeRequiredText(
+            request.VehicleName,
+            MaxVehicleNameLength,
+            "Vehicle name");
 
-        var model = NormalizeRequiredText(
-            request.Model,
-            MaxModelLength,
-            "Model");
+        var model = ValidateModelYear(request.Model);
 
         if (!request.IsActive.HasValue)
         {
@@ -267,7 +263,7 @@ public sealed class VehicleService : IVehicleService
             vehicleId,
             registrationNumber,
             manufacturer,
-            category,
+            vehicleName,
             model,
             request.IsActive.Value,
             updatedBy,
@@ -575,6 +571,34 @@ public sealed class VehicleService : IVehicleService
                 (char[]?)null,
                 StringSplitOptions.RemoveEmptyEntries));
     }
+
+    // =====================================================
+    // MODEL / REGISTRATION YEAR VALIDATION
+    // =====================================================
+
+    private static int ValidateModelYear(int? model)
+    {
+        if (!model.HasValue)
+        {
+            throw new ArgumentException(
+                "Model (registration year) is required.");
+        }
+
+        var currentYear = DateTime.UtcNow
+            .AddHours(4)
+            .Year;
+
+        if (model.Value < MinModelYear ||
+            model.Value > currentYear)
+        {
+            throw new ArgumentException(
+                $"Model (registration year) must be between " +
+                $"{MinModelYear} and {currentYear}.");
+        }
+
+        return model.Value;
+    }
+
 
     // =====================================================
     // ODOMETER VALIDATION

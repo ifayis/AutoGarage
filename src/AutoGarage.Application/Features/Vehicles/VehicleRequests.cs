@@ -6,19 +6,22 @@ public sealed class CreateVehicleRequest
 {
     [Required]
     [MaxLength(50)]
-    public string RegistrationNumber { get; set; } = string.Empty;
+    public string RegistrationNumber { get; set; }
+        = string.Empty;
 
     [Required]
     [MaxLength(100)]
-    public string Manufacturer { get; set; } = string.Empty;
-
-    [Required]
-    [MaxLength(100)]
-    public string Category { get; set; } = string.Empty;
+    public string Manufacturer { get; set; }
+        = string.Empty;
 
     [Required]
     [MaxLength(150)]
-    public string Model { get; set; } = string.Empty;
+    public string VehicleName { get; set; }
+        = string.Empty;
+
+    [Required]
+    [Range(1900, 9999)]
+    public int? Model { get; set; }
 
     [Required]
     [Range(typeof(long), "0", "9223372036854775807")]
@@ -34,19 +37,22 @@ public sealed class UpdateVehicleRequest
 {
     [Required]
     [MaxLength(50)]
-    public string RegistrationNumber { get; set; } = string.Empty;
+    public string RegistrationNumber { get; set; }
+        = string.Empty;
 
     [Required]
     [MaxLength(100)]
-    public string Manufacturer { get; set; } = string.Empty;
-
-    [Required]
-    [MaxLength(100)]
-    public string Category { get; set; } = string.Empty;
+    public string Manufacturer { get; set; }
+        = string.Empty;
 
     [Required]
     [MaxLength(150)]
-    public string Model { get; set; } = string.Empty;
+    public string VehicleName { get; set; }
+        = string.Empty;
+
+    [Required]
+    [Range(1900, 9999)]
+    public int? Model { get; set; }
 
     [Required]
     public bool? IsActive { get; set; }
@@ -60,11 +66,11 @@ public sealed class VehicleQueryRequest
     [MaxLength(100)]
     public string? Manufacturer { get; set; }
 
-    [MaxLength(100)]
-    public string? Category { get; set; }
-
     [MaxLength(150)]
-    public string? Model { get; set; }
+    public string? VehicleName { get; set; }
+
+    [Range(1900, 9999)]
+    public int? Model { get; set; }
 
     public DateOnly? FromDate { get; set; }
 

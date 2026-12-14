@@ -23,7 +23,7 @@ public interface IVehicleRepository
 
     Task<VehicleSuggestionsResponse> GetSuggestionsAsync(
         string? manufacturer = null,
-        string? category = null,
+        string? vehicleName = null,
         CancellationToken cancellationToken = default);
 
     // Vehicle commands
@@ -37,8 +37,8 @@ public interface IVehicleRepository
         Guid vehicleId,
         string registrationNumber,
         string manufacturer,
-        string category,
-        string model,
+        string vehicleName,
+        int model,
         bool isActive,
         long? updatedBy,
         CancellationToken cancellationToken = default);

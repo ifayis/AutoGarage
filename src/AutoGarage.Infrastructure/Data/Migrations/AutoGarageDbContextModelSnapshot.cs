@@ -1887,11 +1887,6 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<Guid>("VehicleId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("Category")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -1920,10 +1915,8 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<string>("Model")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("nvarchar(150)");
+                    b.Property<int>("Model")
+                        .HasColumnType("int");
 
                     b.Property<long>("Odometer")
                         .HasColumnType("bigint");
@@ -1939,11 +1932,13 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<long?>("UpdatedBy")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("VehicleName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
                     b.HasKey("VehicleId")
                         .HasName("PK_Vehicles");
-
-                    b.HasIndex("Category")
-                        .HasDatabaseName("IX_Vehicles_Category");
 
                     b.HasIndex("Manufacturer")
                         .HasDatabaseName("IX_Vehicles_Manufacturer");
@@ -1955,11 +1950,16 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_Vehicles_RegistrationNumber");
 
+                    b.HasIndex("VehicleName")
+                        .HasDatabaseName("IX_Vehicles_VehicleName");
+
                     b.HasIndex("IsDeleted", "IsActive", "LastVisitedAt")
                         .HasDatabaseName("IX_Vehicles_Status_LastVisitedAt");
 
                     b.ToTable("Vehicles", "dbo", t =>
                         {
+                            t.HasCheckConstraint("CK_Vehicles_Model", "[Model] >= 1900 AND [Model] <= 9999");
+
                             t.HasCheckConstraint("CK_Vehicles_Odometer", "[Odometer] >= 0");
                         });
                 });

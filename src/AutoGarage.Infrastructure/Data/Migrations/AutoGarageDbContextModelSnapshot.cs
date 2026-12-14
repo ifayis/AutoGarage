@@ -1882,6 +1882,135 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AutoGarage.Domain.Entities.Vehicle", b =>
+                {
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("DeletedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime>("LastVisitedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Manufacturer")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<long>("Odometer")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RegistrationNumber")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("UpdatedBy")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("VehicleId")
+                        .HasName("PK_Vehicles");
+
+                    b.HasIndex("Category")
+                        .HasDatabaseName("IX_Vehicles_Category");
+
+                    b.HasIndex("Manufacturer")
+                        .HasDatabaseName("IX_Vehicles_Manufacturer");
+
+                    b.HasIndex("Model")
+                        .HasDatabaseName("IX_Vehicles_Model");
+
+                    b.HasIndex("RegistrationNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Vehicles_RegistrationNumber");
+
+                    b.HasIndex("IsDeleted", "IsActive", "LastVisitedAt")
+                        .HasDatabaseName("IX_Vehicles_Status_LastVisitedAt");
+
+                    b.ToTable("Vehicles", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_Vehicles_Odometer", "[Odometer] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.VehicleVisit", b =>
+                {
+                    b.Property<Guid>("VehicleVisitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<long>("Odometer")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("UpdatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("VisitDate")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("VehicleVisitId")
+                        .HasName("PK_VehicleVisits");
+
+                    b.HasIndex("VehicleId", "VisitDate")
+                        .IsUnique()
+                        .IsDescending(false, true)
+                        .HasDatabaseName("UQ_VehicleVisits_VehicleId_VisitDate");
+
+                    b.HasIndex("VisitDate", "VehicleId")
+                        .HasDatabaseName("IX_VehicleVisits_VisitDate_VehicleId");
+
+                    b.ToTable("VehicleVisits", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_VehicleVisits_Odometer", "[Odometer] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("AutoGarage.Domain.Entities.Expense", b =>
                 {
                     b.HasOne("AutoGarage.Domain.Entities.ExpenseCategory", "ExpenseCategory")
@@ -2118,6 +2247,18 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Navigation("StoreRoom");
                 });
 
+            modelBuilder.Entity("AutoGarage.Domain.Entities.VehicleVisit", b =>
+                {
+                    b.HasOne("AutoGarage.Domain.Entities.Vehicle", "Vehicle")
+                        .WithMany("Visits")
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_VehicleVisits_Vehicles");
+
+                    b.Navigation("Vehicle");
+                });
+
             modelBuilder.Entity("AutoGarage.Domain.Entities.Category", b =>
                 {
                     b.Navigation("Products");
@@ -2185,6 +2326,11 @@ namespace AutoGarage.Infrastructure.Data.Migrations
             modelBuilder.Entity("AutoGarage.Domain.Entities.Supplier", b =>
                 {
                     b.Navigation("Purchases");
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.Vehicle", b =>
+                {
+                    b.Navigation("Visits");
                 });
 #pragma warning restore 612, 618
         }

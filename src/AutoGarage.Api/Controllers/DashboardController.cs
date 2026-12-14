@@ -1,4 +1,5 @@
 ﻿using AutoGarage.Application.Features.Finance;
+using AutoGarage.Application.Features.Vehicles;
 using AutoGarage.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -155,6 +156,25 @@ public sealed class DashboardController : ControllerBase
             await _dashboardService.GetRecentPurchasesAsync(
                 limit,
                 cancellationToken);
+
+        return Ok(result);
+    }
+
+    [HttpGet("vehicle-count")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(
+        typeof(VehicleCountResponse),
+        StatusCodes.Status200OK)]
+    [ProducesResponseType(
+        StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(
+        StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetVehicleCount(
+        [FromServices] IVehicleService vehicleService,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await vehicleService.GetVehicleCountAsync(
+            cancellationToken);
 
         return Ok(result);
     }

@@ -2,10 +2,7 @@
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Services;
 using Microsoft.Extensions.Configuration;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 
 namespace AutoGarage.Infrastructure.Services;
 
@@ -92,91 +89,13 @@ public sealed class CompanyLogoService
                 "The uploaded logo is empty.");
         }
 
-        using var normalized = new MemoryStream();
+        // Validate and normalize the uploaded image.
 
-        int width;
-        int height;
+        var normalized = NormalizeLogo(
+            input.ToArray(),
+            cancellationToken);
 
-        try
-        {
-            input.Position = 0;
-
-            var format = await Image.DetectFormatAsync(
-                input,
-                cancellationToken);
-
-            if (!string.Equals(
-                    format.Name,
-                    "PNG",
-                    StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(
-                    format.Name,
-                    "JPEG",
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ArgumentException(
-                    "Only PNG and JPEG images are supported.");
-            }
-
-            input.Position = 0;
-
-            var imageInfo = await Image.IdentifyAsync(
-                input,
-                cancellationToken);
-
-            if (imageInfo.Width <= 0 ||
-                imageInfo.Height <= 0 ||
-                imageInfo.Width > MaxDimension ||
-                imageInfo.Height > MaxDimension)
-            {
-                throw new ArgumentException(
-                    "Logo dimensions must not exceed " +
-                    "2048 x 2048 pixels.");
-            }
-
-            input.Position = 0;
-
-            var decoderOptions = new DecoderOptions
-            {
-                SkipMetadata = true,
-
-                MaxFrames = 1
-            };
-
-            using var image =
-                await Image.LoadAsync<Rgba32>(
-                    decoderOptions,
-                    input,
-                    cancellationToken);
-
-            width = image.Width;
-
-            height = image.Height;
-
-            if (width > MaxDimension ||
-                height > MaxDimension)
-            {
-                throw new ArgumentException(
-                    "Invalid decoded image dimensions.");
-            }
-
-            await image.SaveAsync(
-                normalized,
-                new PngEncoder(),
-                cancellationToken);
-        }
-        catch (UnknownImageFormatException ex)
-        {
-            throw new ArgumentException(
-                "The uploaded file is not a supported image.",
-                ex);
-        }
-        catch (InvalidImageContentException ex)
-        {
-            throw new ArgumentException(
-                "The uploaded image is corrupted or invalid.",
-                ex);
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
         Directory.CreateDirectory(_storageDirectory);
 
@@ -185,8 +104,6 @@ public sealed class CompanyLogoService
         var filePath = Path.Combine(
             _storageDirectory,
             fileName);
-
-        normalized.Position = 0;
 
         // Write a complete new image before updating SQL Server.
         // Existing logo files are never overwritten.
@@ -201,8 +118,8 @@ public sealed class CompanyLogoService
                 bufferSize: 81920,
                 useAsync: true);
 
-            await normalized.CopyToAsync(
-                output,
+            await output.WriteAsync(
+                normalized.Bytes.AsMemory(),
                 cancellationToken);
 
             await output.FlushAsync(
@@ -233,11 +150,11 @@ public sealed class CompanyLogoService
 
             ContentType = "image/png",
 
-            FileSize = normalized.Length,
+            FileSize = normalized.Bytes.LongLength,
 
-            Width = width,
+            Width = normalized.Width,
 
-            Height = height
+            Height = normalized.Height
         };
     }
 
@@ -309,6 +226,124 @@ public sealed class CompanyLogoService
 
         return filePath != null &&
                File.Exists(filePath);
+    }
+
+    // =====================================================
+    // IMAGE VALIDATION AND NORMALIZATION
+    // =====================================================
+
+    private static (
+        byte[] Bytes,
+        int Width,
+        int Height) NormalizeLogo(
+        byte[] uploadedBytes,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var data = SKData.CreateCopy(uploadedBytes);
+
+        using var codec = SKCodec.Create(data);
+
+        if (codec == null)
+        {
+            throw new ArgumentException(
+                "The uploaded file is not a supported image.");
+        }
+
+        // Validate the actual encoded image format.
+        // Do not rely on the filename or MIME type.
+
+        if (codec.EncodedFormat != SKEncodedImageFormat.Png &&
+            codec.EncodedFormat != SKEncodedImageFormat.Jpeg)
+        {
+            throw new ArgumentException(
+                "Only PNG and JPEG images are supported.");
+        }
+
+        var width = codec.Info.Width;
+
+        var height = codec.Info.Height;
+
+        // Validate dimensions before allocating pixel memory.
+
+        if (width <= 0 ||
+            height <= 0 ||
+            width > MaxDimension ||
+            height > MaxDimension)
+        {
+            throw new ArgumentException(
+                "Logo dimensions must not exceed " +
+                "2048 x 2048 pixels.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // RGBA preserves transparency in PNG images.
+
+        var alphaType =
+            codec.Info.AlphaType == SKAlphaType.Opaque
+                ? SKAlphaType.Opaque
+                : SKAlphaType.Premul;
+
+        var imageInfo = new SKImageInfo(
+            width,
+            height,
+            SKColorType.Rgba8888,
+            alphaType);
+
+        using var bitmap = new SKBitmap(imageInfo);
+
+        var pixels = bitmap.GetPixels();
+
+        if (pixels == IntPtr.Zero)
+        {
+            throw new InvalidOperationException(
+                "Unable to allocate memory for the logo.");
+        }
+
+        // Decode the first image frame.
+        // Reject incomplete or invalid image data.
+
+        var decodeResult = codec.GetPixels(
+            imageInfo,
+            pixels);
+
+        if (decodeResult != SKCodecResult.Success)
+        {
+            throw new ArgumentException(
+                "The uploaded image is corrupted or invalid.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var image = SKImage.FromBitmap(bitmap);
+
+        if (image == null)
+        {
+            throw new InvalidOperationException(
+                "Unable to process the uploaded logo.");
+        }
+
+        // Normalize all supported uploads to PNG.
+        // The original image dimensions are preserved.
+
+        using var encoded = image.Encode(
+            SKEncodedImageFormat.Png,
+            100);
+
+        if (encoded == null || encoded.Size == 0)
+        {
+            throw new InvalidOperationException(
+                "Unable to convert the uploaded logo to PNG.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return (
+            encoded.ToArray(),
+            width,
+            height);
     }
 
     // =====================================================

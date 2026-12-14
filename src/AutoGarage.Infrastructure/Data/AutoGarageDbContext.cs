@@ -46,10 +46,28 @@ public sealed class AutoGarageDbContext : DbContext
     public DbSet<SaleInvoiceItemSnapshot> SaleInvoiceItemSnapshots => Set<SaleInvoiceItemSnapshot>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehicleVisit> VehicleVisits => Set<VehicleVisit>();
+    public DbSet<BackupSettings> BackupSettings => Set<BackupSettings>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Backup and Restore
+
+        modelBuilder.ApplyConfiguration(
+            new BackupHistoryConfiguration());
+
+        modelBuilder.ApplyConfiguration(
+            new BackupSettingsConfiguration());
+
+
+        // Vehicle Management
+
+        modelBuilder.ApplyConfiguration(
+            new VehicleConfiguration());
+
+        modelBuilder.ApplyConfiguration(
+            new VehicleVisitConfiguration());
 
         // Vehicle Management
         modelBuilder.ApplyConfiguration(
@@ -175,8 +193,6 @@ public sealed class AutoGarageDbContext : DbContext
             e.Property(x => x.Unit).HasMaxLength(50).IsRequired();
             e.Property(x => x.SellingPrice).HasPrecision(18, 3);
             e.Property(x => x.IsActive).HasDefaultValue(true);
-
-            // RestockLevel and MinimumStock are int properties.
 
             e.HasIndex(x => x.ProductCode)
                 .IsUnique()

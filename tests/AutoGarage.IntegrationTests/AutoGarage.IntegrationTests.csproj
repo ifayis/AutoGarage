@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AutoGarage.Api\AutoGarage.Api.csproj" />
+    <ProjectReference Include="..\..\src\AutoGarage.Infrastructure\AutoGarage.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

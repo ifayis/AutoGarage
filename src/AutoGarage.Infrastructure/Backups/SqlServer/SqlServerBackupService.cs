@@ -16,6 +16,10 @@ public sealed class SqlServerBackupService
 
     private readonly int _verificationTimeout;
 
+    private readonly SqlBackupFileCleanup _fileCleanup;
+
+    private readonly SqlBackupOperationLock _operationLock;
+
     public SqlServerBackupService(
         SqlBackupConnectionFactory connectionFactory,
         SqlBackupPathValidator pathValidator,
@@ -36,67 +40,104 @@ public sealed class SqlServerBackupService
 
         _verificationTimeout =
             options.VerificationCommandTimeoutSeconds;
-    }
 
+        _fileCleanup =
+            new SqlBackupFileCleanup(pathValidator);
+
+        _operationLock =
+            new SqlBackupOperationLock();
+    }
     public async Task CreateFullBackupAsync(
         string serverBackupPath,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        using var operationLock =
+            await _operationLock.AcquireAsync(
+                cancellationToken);
+
         var path =
-            _pathValidator.ValidateForCreation(serverBackupPath);
+            _pathValidator.ValidateForCreation(
+                serverBackupPath);
 
-        await using var connection =
-            await _connectionFactory.OpenAsync(cancellationToken);
+        var ownsBackupFile = false;
 
-        await ValidateTargetDatabaseAsync(
-            connection,
-            cancellationToken);
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // Reserve the destination atomically.
-        // Never overwrite an existing backup file.
-
-        using (var reservation = new FileStream(
-            path,
-            FileMode.CreateNew,
-            FileAccess.Write,
-            FileShare.None))
+        try
         {
+            await using (var connection =
+                await _connectionFactory.OpenAsync(
+                    cancellationToken))
+            {
+                await ValidateTargetDatabaseAsync(
+                    connection,
+                    cancellationToken);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                using (var reservation = new FileStream(
+                    path,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None))
+                {
+                    ownsBackupFile = true;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var databaseIdentifier = QuoteIdentifier(
+                    _connectionFactory.DatabaseName);
+
+                await using var command =
+                    connection.CreateCommand();
+
+                command.CommandTimeout =
+                    _backupTimeout;
+
+                command.CommandText = $"""
+                BACKUP DATABASE {databaseIdentifier}
+                TO DISK = @BackupPath
+                WITH
+                    COPY_ONLY,
+                    INIT,
+                    CHECKSUM,
+                    STOP_ON_ERROR,
+                    STATS = 10;
+                """;
+
+                AddPathParameter(command, path);
+
+                await command.ExecuteNonQueryAsync(
+                    cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            _pathValidator.ValidateExisting(path);
         }
+        catch (Exception exception)
+        {
+            if (ownsBackupFile)
+            {
+                try
+                {
+                    await _fileCleanup.DeleteAsync(path);
+                }
+                catch (Exception cleanupException)
+                {
 
-        var databaseIdentifier = QuoteIdentifier(
-            _connectionFactory.DatabaseName);
+                    exception.Data["BackupCleanupFailed"] = true;
 
-        await using var command =
-            connection.CreateCommand();
+                    exception.Data["BackupCleanupException"] =
+                        cleanupException;
 
-        command.CommandTimeout = _backupTimeout;
+                    exception.Data["BackupCleanupPath"] = path;
+                }
+            }
 
-        command.CommandText = $"""
-            BACKUP DATABASE {databaseIdentifier}
-            TO DISK = @BackupPath
-            WITH
-                COPY_ONLY,
-                INIT,
-                CHECKSUM,
-                STOP_ON_ERROR,
-                STATS = 10;
-            """;
-
-        AddPathParameter(command, path);
-
-        // Failed or cancelled SQL operations may leave partial
-        // files. They must never be published as valid backups.
-        // Cleanup must occur after SQL releases the file.
-
-        await command.ExecuteNonQueryAsync(cancellationToken);
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        _pathValidator.ValidateExisting(path);
+            throw;
+        }
     }
 
     public async Task VerifyAsync(
@@ -105,11 +146,17 @@ public sealed class SqlServerBackupService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        using var operationLock =
+            await _operationLock.AcquireAsync(
+                cancellationToken);
+
         var path =
-            _pathValidator.ValidateExisting(serverBackupPath);
+            _pathValidator.ValidateExisting(
+                serverBackupPath);
 
         await using var connection =
-            await _connectionFactory.OpenAsync(cancellationToken);
+            await _connectionFactory.OpenAsync(
+                cancellationToken);
 
         var metadata = await ReadMetadataCoreAsync(
             connection,
@@ -125,17 +172,18 @@ public sealed class SqlServerBackupService
             _verificationTimeout;
 
         command.CommandText = """
-            RESTORE VERIFYONLY
-            FROM DISK = @BackupPath
-            WITH
-                FILE = 1,
-                CHECKSUM,
-                STOP_ON_ERROR;
-            """;
+        RESTORE VERIFYONLY
+        FROM DISK = @BackupPath
+        WITH
+            FILE = 1,
+            CHECKSUM,
+            STOP_ON_ERROR;
+        """;
 
         AddPathParameter(command, path);
 
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await command.ExecuteNonQueryAsync(
+            cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
     }
@@ -146,11 +194,17 @@ public sealed class SqlServerBackupService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        using var operationLock =
+            await _operationLock.AcquireAsync(
+                cancellationToken);
+
         var path =
-            _pathValidator.ValidateExisting(serverBackupPath);
+            _pathValidator.ValidateExisting(
+                serverBackupPath);
 
         await using var connection =
-            await _connectionFactory.OpenAsync(cancellationToken);
+            await _connectionFactory.OpenAsync(
+                cancellationToken);
 
         var metadata = await ReadMetadataCoreAsync(
             connection,

@@ -194,6 +194,26 @@ public sealed class SqlBackupPathValidator
         }
     }
 
+    public string ValidateForCleanup(string path)
+    {
+        var fullPath = ValidatePath(path);
+
+        EnsureSafeStagingDirectory();
+
+        if (TryGetAttributes(fullPath, out var attributes))
+        {
+            if ((attributes & FileAttributes.ReparsePoint) != 0 ||
+                (attributes & FileAttributes.Directory) != 0)
+            {
+                throw new IOException(
+                    "Unsafe SQL backup cleanup destination.");
+            }
+        }
+
+        return fullPath;
+    }
+
+
     private static bool TryGetAttributes(
         string path,
         out FileAttributes attributes)

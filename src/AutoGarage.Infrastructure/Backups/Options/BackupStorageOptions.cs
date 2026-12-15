@@ -17,6 +17,9 @@ public sealed class BackupStorageOptions
     public string TemporaryDirectory =>
         Path.Combine(RootDirectory, "Temp");
 
+    public string SqlStagingDirectory =>
+        Path.Combine(TemporaryDirectory, "SqlStaging");
+
     public string KeyDirectory =>
         Path.Combine(RootDirectory, "Keys");
 

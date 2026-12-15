@@ -20,9 +20,6 @@ public sealed class StoreRoomsController : ControllerBase
     }
 
     [HttpGet]
-    [ProducesResponseType(
-        typeof(StoreRoomPagedResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAll(
         [FromQuery] string? search,
         [FromQuery] bool? isActive,
@@ -43,9 +40,6 @@ public sealed class StoreRoomsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
-    [ProducesResponseType(
-        typeof(StoreRoomResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> GetById(
         Guid id,
         CancellationToken cancellationToken)
@@ -73,9 +67,6 @@ public sealed class StoreRoomsController : ControllerBase
     }
 
     [HttpPost]
-    [ProducesResponseType(
-        typeof(StoreRoomResponse),
-        StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(
         [FromBody] StoreRoomRequest request,
         CancellationToken cancellationToken)
@@ -102,9 +93,6 @@ public sealed class StoreRoomsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [ProducesResponseType(
-        typeof(StoreRoomResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(
         Guid id,
         [FromBody] StoreRoomRequest request,

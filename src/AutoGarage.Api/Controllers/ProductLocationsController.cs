@@ -20,9 +20,6 @@ public sealed class ProductLocationsController : ControllerBase
     }
 
     [HttpGet]
-    [ProducesResponseType(
-        typeof(IReadOnlyList<ProductLocationResponse>),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAll(
         Guid productId,
         CancellationToken cancellationToken)
@@ -44,9 +41,6 @@ public sealed class ProductLocationsController : ControllerBase
     }
 
     [HttpPost]
-    [ProducesResponseType(
-        typeof(ProductLocationResponse),
-        StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(
         Guid productId,
         [FromBody] ProductLocationRequest request,
@@ -77,9 +71,6 @@ public sealed class ProductLocationsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [ProducesResponseType(
-        typeof(ProductLocationResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(
         Guid productId,
         Guid id,
@@ -109,7 +100,6 @@ public sealed class ProductLocationsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/primary")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> SetPrimary(
         Guid productId,
         Guid id,
@@ -137,7 +127,6 @@ public sealed class ProductLocationsController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Delete(
         Guid productId,
         Guid id,

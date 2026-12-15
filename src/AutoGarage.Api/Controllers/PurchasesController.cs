@@ -19,7 +19,6 @@ public sealed class PurchasesController : ControllerBase
     }
 
     [HttpGet]
-    [ProducesResponseType(typeof(PurchasePagedResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<PurchasePagedResponse>> GetAll(
         [FromQuery] string? search,
         [FromQuery] Guid? supplierId,
@@ -44,8 +43,6 @@ public sealed class PurchasesController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
-    [ProducesResponseType(typeof(PurchaseResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PurchaseResponse>> GetById(
         Guid id,
         CancellationToken cancellationToken)
@@ -56,9 +53,6 @@ public sealed class PurchasesController : ControllerBase
     }
 
     [HttpPost]
-    [ProducesResponseType(typeof(PurchaseResponse), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PurchaseResponse>> Create(
         [FromBody] PurchaseCreateRequest request,
         CancellationToken cancellationToken)
@@ -112,12 +106,6 @@ public sealed class PurchasesController : ControllerBase
     }
 
     [HttpPost("{id:guid}/payments")]
-    [ProducesResponseType(
-    typeof(PurchaseResponse),
-    StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PurchaseResponse>> AddPayment(
     Guid id,
     [FromBody] PurchasePaymentRequest request,
@@ -151,11 +139,6 @@ public sealed class PurchasesController : ControllerBase
     }
 
     [HttpGet("{id:guid}/payments")]
-    [ProducesResponseType(
-    typeof(IReadOnlyList<PurchasePaymentResponse>),
-    StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<
     ActionResult<IReadOnlyList<PurchasePaymentResponse>>>
     GetPayments(

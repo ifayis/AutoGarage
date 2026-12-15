@@ -19,9 +19,6 @@ public sealed class ReceivablesController : ControllerBase
     }
 
     [HttpGet("summary")]
-    [ProducesResponseType(
-        typeof(ReceivableSummaryResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSummary(
         CancellationToken cancellationToken)
     {
@@ -32,11 +29,6 @@ public sealed class ReceivablesController : ControllerBase
     }
 
     [HttpGet]
-    [ProducesResponseType(
-        typeof(ReceivablePagedResponse<
-            CustomerReceivableResponse>),
-        StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetAll(
         [FromQuery] string? search,
         [FromQuery] bool outstandingOnly = true,
@@ -65,11 +57,6 @@ public sealed class ReceivablesController : ControllerBase
     }
 
     [HttpGet("{customerId:guid}")]
-    [ProducesResponseType(
-        typeof(CustomerReceivableResponse),
-        StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetByCustomerId(
         Guid customerId,
         CancellationToken cancellationToken)
@@ -95,12 +82,6 @@ public sealed class ReceivablesController : ControllerBase
     }
 
     [HttpGet("{customerId:guid}/invoices")]
-    [ProducesResponseType(
-        typeof(ReceivablePagedResponse<
-            ReceivableInvoiceResponse>),
-        StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetInvoices(
         Guid customerId,
         [FromQuery] string? paymentStatus,
@@ -131,10 +112,6 @@ public sealed class ReceivablesController : ControllerBase
     }
 
     [HttpGet("unassigned")]
-    [ProducesResponseType(
-        typeof(ReceivablePagedResponse<
-            ReceivableInvoiceResponse>),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUnassignedInvoices(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,

@@ -19,9 +19,6 @@ public sealed class PayablesController : ControllerBase
     }
 
     [HttpGet("summary")]
-    [ProducesResponseType(
-        typeof(PayableSummaryResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSummary(
         CancellationToken cancellationToken)
     {
@@ -32,11 +29,6 @@ public sealed class PayablesController : ControllerBase
     }
 
     [HttpGet]
-    [ProducesResponseType(
-        typeof(PayablePagedResponse<
-            SupplierPayableResponse>),
-        StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetAll(
         [FromQuery] string? search,
         [FromQuery] bool outstandingOnly = true,
@@ -65,11 +57,6 @@ public sealed class PayablesController : ControllerBase
     }
 
     [HttpGet("{supplierId:guid}")]
-    [ProducesResponseType(
-        typeof(SupplierPayableResponse),
-        StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetBySupplierId(
         Guid supplierId,
         CancellationToken cancellationToken)
@@ -95,12 +82,6 @@ public sealed class PayablesController : ControllerBase
     }
 
     [HttpGet("{supplierId:guid}/purchases")]
-    [ProducesResponseType(
-        typeof(PayablePagedResponse<
-            PayablePurchaseResponse>),
-        StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetPurchases(
         Guid supplierId,
         [FromQuery] string? paymentStatus,

@@ -20,11 +20,6 @@ public sealed class StockBalancesController : ControllerBase
     }
 
     [HttpGet]
-    [ProducesResponseType(
-        typeof(StockBalancePagedResponse),
-        StatusCodes.Status200OK)]
-    [ProducesResponseType(
-        StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetAll(
         [FromQuery] string? search,
         [FromQuery] Guid? categoryId,
@@ -60,13 +55,6 @@ public sealed class StockBalancesController : ControllerBase
     }
 
     [HttpGet("{productId:guid}")]
-    [ProducesResponseType(
-        typeof(StockBalanceResponse),
-        StatusCodes.Status200OK)]
-    [ProducesResponseType(
-        StatusCodes.Status404NotFound)]
-    [ProducesResponseType(
-        StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetByProductId(
         Guid productId,
         CancellationToken cancellationToken)

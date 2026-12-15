@@ -13,9 +13,7 @@ namespace AutoGarage.Api.Controllers;
 public sealed class SaleInvoiceController : ControllerBase
 {
     private readonly ISaleInvoiceService _invoiceService;
-
     private readonly ISaleInvoicePdfService _invoicePdfService;
-
     private readonly ISaleReceiptPdfService _receiptPdfService;
 
     public SaleInvoiceController(
@@ -24,18 +22,12 @@ public sealed class SaleInvoiceController : ControllerBase
         ISaleReceiptPdfService receiptPdfService)
     {
         _invoiceService = invoiceService;
-
         _invoicePdfService = invoicePdfService;
-
         _receiptPdfService = receiptPdfService;
     }
 
 
     [HttpGet("{saleId:guid}/invoice")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> GetInvoice(
         Guid saleId,
         [FromQuery] int? revisionNumber = null,
@@ -76,9 +68,6 @@ public sealed class SaleInvoiceController : ControllerBase
 
 
     [HttpGet("{saleId:guid}/invoice/revisions")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetRevisions(
         Guid saleId,
         CancellationToken cancellationToken = default)
@@ -111,13 +100,6 @@ public sealed class SaleInvoiceController : ControllerBase
 
 
     [HttpGet("{saleId:guid}/invoice/pdf")]
-    [ProducesResponseType(
-        typeof(FileContentResult),
-        StatusCodes.Status200OK,
-        "application/pdf")]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> GetInvoicePdf(
         Guid saleId,
         [FromQuery] string? paperSize = null,
@@ -164,13 +146,6 @@ public sealed class SaleInvoiceController : ControllerBase
 
 
     [HttpGet("{saleId:guid}/receipt/pdf")]
-    [ProducesResponseType(
-        typeof(FileContentResult),
-        StatusCodes.Status200OK,
-        "application/pdf")]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> GetReceiptPdf(
         Guid saleId,
         [FromQuery] string? paperSize = null,
@@ -216,13 +191,7 @@ public sealed class SaleInvoiceController : ControllerBase
     }
 
 
-    [Authorize(Roles = "Admin")]
     [HttpPost("{saleId:guid}/invoice/reconstruct")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ReconstructLegacyInvoice(
         Guid saleId,
         CancellationToken cancellationToken = default)

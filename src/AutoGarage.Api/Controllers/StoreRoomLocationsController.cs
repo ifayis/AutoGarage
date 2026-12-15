@@ -20,9 +20,6 @@ public sealed class StoreRoomLocationsController : ControllerBase
     }
 
     [HttpGet]
-    [ProducesResponseType(
-        typeof(StoreRoomLocationPagedResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAll(
         [FromQuery] string? search,
         [FromQuery] Guid? storeRoomId,
@@ -52,9 +49,6 @@ public sealed class StoreRoomLocationsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
-    [ProducesResponseType(
-        typeof(StoreRoomLocationResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> GetById(
         Guid id,
         CancellationToken cancellationToken)
@@ -76,9 +70,6 @@ public sealed class StoreRoomLocationsController : ControllerBase
     }
 
     [HttpPost]
-    [ProducesResponseType(
-        typeof(StoreRoomLocationResponse),
-        StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(
         [FromBody] StoreRoomLocationRequest request,
         CancellationToken cancellationToken)
@@ -105,9 +96,6 @@ public sealed class StoreRoomLocationsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [ProducesResponseType(
-        typeof(StoreRoomLocationResponse),
-        StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(
         Guid id,
         [FromBody] StoreRoomLocationRequest request,
@@ -135,7 +123,6 @@ public sealed class StoreRoomLocationsController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Delete(
         Guid id,
         CancellationToken cancellationToken)
@@ -161,7 +148,6 @@ public sealed class StoreRoomLocationsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/restore")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Restore(
         Guid id,
         CancellationToken cancellationToken)

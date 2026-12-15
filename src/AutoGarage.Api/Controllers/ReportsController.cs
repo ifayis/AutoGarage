@@ -345,10 +345,6 @@ public sealed class ReportsController : ControllerBase
         }
     }
 
-    // =====================================================
-    // EXPORT REPORT
-    // =====================================================
-
     [HttpGet("export/{reportType}")]
     [ResponseCache(
         NoStore = true,

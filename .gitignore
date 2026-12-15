@@ -10,6 +10,15 @@
 *.userosscache
 *.sln.docstates
 
+# Project sharing archives
+*.zip
+*.rar
+*.7z
+
+# Database backup files
+*.bak
+*.agbackup
+
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
 

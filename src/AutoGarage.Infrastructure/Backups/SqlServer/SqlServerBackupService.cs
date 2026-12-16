@@ -2,6 +2,7 @@
 using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Infrastructure.Backups.Options;
 using Microsoft.Data.SqlClient;
+using System.Runtime.ExceptionServices;
 
 namespace AutoGarage.Infrastructure.Backups.SqlServer;
 
@@ -20,19 +21,54 @@ public sealed class SqlServerBackupService
 
     private readonly SqlBackupOperationLock _operationLock;
 
+    private readonly ISqlBackupCommandExecutor _commandExecutor;
+
+    private readonly ISqlBackupTerminationGuard _terminationGuard;
+
     public SqlServerBackupService(
         SqlBackupConnectionFactory connectionFactory,
         SqlBackupPathValidator pathValidator,
         SqlServerBackupOptions options)
+        : this(
+            connectionFactory,
+            pathValidator,
+            options,
+            new SqlBackupCommandExecutor())
+    {
+    }
+
+    internal SqlServerBackupService(
+        SqlBackupConnectionFactory connectionFactory,
+        SqlBackupPathValidator pathValidator,
+        SqlServerBackupOptions options,
+        ISqlBackupCommandExecutor commandExecutor)
+        : this(
+            connectionFactory,
+            pathValidator,
+            options,
+            commandExecutor,
+            new SqlBackupTerminationGuard(
+                connectionFactory,
+                options))
+    {
+    }
+
+    internal SqlServerBackupService(
+        SqlBackupConnectionFactory connectionFactory,
+        SqlBackupPathValidator pathValidator,
+        SqlServerBackupOptions options,
+        ISqlBackupCommandExecutor commandExecutor,
+        ISqlBackupTerminationGuard terminationGuard)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentNullException.ThrowIfNull(pathValidator);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(commandExecutor);
+        ArgumentNullException.ThrowIfNull(terminationGuard);
 
         options.Validate();
 
         _connectionFactory = connectionFactory;
-
         _pathValidator = pathValidator;
 
         _backupTimeout =
@@ -46,6 +82,9 @@ public sealed class SqlServerBackupService
 
         _operationLock =
             new SqlBackupOperationLock();
+
+        _commandExecutor = commandExecutor;
+        _terminationGuard = terminationGuard;
     }
     public async Task CreateFullBackupAsync(
         string serverBackupPath,
@@ -63,15 +102,42 @@ public sealed class SqlServerBackupService
 
         var ownsBackupFile = false;
 
+        var executionMayHaveStarted = false;
+
+        SqlBackupExecutionIdentity? executionIdentity =
+            null;
+
         try
         {
-            await using (var connection =
-                await _connectionFactory.OpenAsync(
-                    cancellationToken))
+            SqlConnection? connection = null;
+
+            SqlCommand? command = null;
+
+            Exception? executionFailure = null;
+
+            try
             {
+                connection =
+                    await _connectionFactory.OpenAsync(
+                        cancellationToken);
+
                 await ValidateTargetDatabaseAsync(
                     connection,
                     cancellationToken);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                executionIdentity =
+                    await _terminationGuard.CaptureAsync(
+                        connection,
+                        cancellationToken);
+
+                if (executionIdentity is null)
+                {
+                    throw new InvalidOperationException(
+                        "SQL backup execution identity " +
+                        "could not be captured.");
+                }
 
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -86,11 +152,11 @@ public sealed class SqlServerBackupService
 
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var databaseIdentifier = QuoteIdentifier(
-                    _connectionFactory.DatabaseName);
+                var databaseIdentifier =
+                    QuoteIdentifier(
+                        _connectionFactory.DatabaseName);
 
-                await using var command =
-                    connection.CreateCommand();
+                command = connection.CreateCommand();
 
                 command.CommandTimeout =
                     _backupTimeout;
@@ -108,8 +174,38 @@ public sealed class SqlServerBackupService
 
                 AddPathParameter(command, path);
 
-                await command.ExecuteNonQueryAsync(
+                cancellationToken.ThrowIfCancellationRequested();
+
+                executionMayHaveStarted = true;
+
+                await _commandExecutor.ExecuteAsync(
+                    command,
                     cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                executionFailure = exception;
+            }
+            finally
+            {
+                executionFailure =
+                    await DisposeBackupResourceAsync(
+                        command,
+                        executionFailure,
+                        "BackupCommandDisposalException");
+
+                executionFailure =
+                    await DisposeBackupResourceAsync(
+                        connection,
+                        executionFailure,
+                        "BackupConnectionDisposalException");
+            }
+
+            if (executionFailure is not null)
+            {
+                ExceptionDispatchInfo
+                    .Capture(executionFailure)
+                    .Throw();
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -120,25 +216,143 @@ public sealed class SqlServerBackupService
         {
             if (ownsBackupFile)
             {
-                try
-                {
-                    await _fileCleanup.DeleteAsync(path);
-                }
-                catch (Exception cleanupException)
-                {
-
-                    exception.Data["BackupCleanupFailed"] = true;
-
-                    exception.Data["BackupCleanupException"] =
-                        cleanupException;
-
-                    exception.Data["BackupCleanupPath"] = path;
-                }
+                await CleanupFailedBackupAsync(
+                    path,
+                    executionMayHaveStarted,
+                    executionIdentity,
+                    exception);
             }
 
             throw;
         }
     }
+
+    private static async Task<Exception?>
+    DisposeBackupResourceAsync(
+        IAsyncDisposable? resource,
+        Exception? originalException,
+        string diagnosticKey)
+    {
+        if (resource is null)
+        {
+            return originalException;
+        }
+
+        try
+        {
+            await resource.DisposeAsync();
+
+            return originalException;
+        }
+        catch (Exception disposalException)
+        {
+            if (originalException is null)
+            {
+                return disposalException;
+            }
+
+            originalException.Data[diagnosticKey] =
+                disposalException;
+
+            return originalException;
+        }
+    }
+
+    private async Task CleanupFailedBackupAsync(
+    string path,
+    bool executionMayHaveStarted,
+    SqlBackupExecutionIdentity? executionIdentity,
+    Exception originalException)
+    {
+        if (executionMayHaveStarted)
+        {
+            if (executionIdentity is null)
+            {
+                MarkCleanupDeferred(
+                    originalException,
+                    path,
+                    "MissingExecutionIdentity");
+
+                return;
+            }
+
+            try
+            {
+                // Do not use the original cancellation token.
+                // The termination guard has its own deadline.
+
+                var result =
+                    await _terminationGuard
+                        .ConfirmTerminationAsync(
+                            executionIdentity);
+
+                if (result.Status !=
+                    SqlBackupTerminationStatus.Confirmed)
+                {
+                    MarkCleanupDeferred(
+                        originalException,
+                        path,
+                        result.Status.ToString());
+
+                    originalException.Data[
+                        "BackupTerminationResult"] =
+                            result;
+
+                    return;
+                }
+            }
+            catch (Exception verificationException)
+            {
+                MarkCleanupDeferred(
+                    originalException,
+                    path,
+                    "GuardException");
+
+                originalException.Data[
+                    "BackupTerminationException"] =
+                        verificationException;
+
+                return;
+            }
+        }
+
+        try
+        {
+            await _fileCleanup.DeleteAsync(path);
+        }
+        catch (Exception cleanupException)
+        {
+            originalException.Data[
+                "BackupCleanupFailed"] = true;
+
+            originalException.Data[
+                "BackupCleanupException"] =
+                    cleanupException;
+
+            originalException.Data[
+                "BackupCleanupPath"] = path;
+        }
+    }
+
+    private static void MarkCleanupDeferred(
+    Exception originalException,
+    string path,
+    string terminationStatus)
+    {
+        originalException.Data[
+            "BackupCleanupFailed"] = true;
+
+        originalException.Data[
+            "BackupCleanupDeferred"] = true;
+
+        originalException.Data[
+            "BackupCleanupPath"] = path;
+
+        originalException.Data[
+            "BackupTerminationStatus"] =
+                terminationStatus;
+    }
+
 
     public async Task VerifyAsync(
         string serverBackupPath,
@@ -294,9 +508,9 @@ public sealed class SqlServerBackupService
             _verificationTimeout;
 
         command.CommandText = """
-            RESTORE HEADERONLY
-            FROM DISK = @BackupPath;
-            """;
+        RESTORE HEADERONLY
+        FROM DISK = @BackupPath;
+        """;
 
         AddPathParameter(command, path);
 
@@ -311,56 +525,70 @@ public sealed class SqlServerBackupService
 
         var metadata = new SqlBackupMetadata
         {
-            DatabaseName = ReadString(
-                reader,
-                "DatabaseName"),
+            DatabaseName =
+                SqlBackupMetadataReader.ReadString(
+                    reader,
+                    "DatabaseName"),
 
-            ServerName = ReadNullableString(
-                reader,
-                "ServerName"),
+            ServerName =
+                SqlBackupMetadataReader.ReadNullableString(
+                    reader,
+                    "ServerName"),
 
-            BackupType = ReadInt32(
-                reader,
-                "BackupType"),
+            BackupType =
+                SqlBackupMetadataReader.ReadInt32(
+                    reader,
+                    "BackupType"),
 
-            Position = ReadInt32(
-                reader,
-                "Position"),
+            Position =
+                SqlBackupMetadataReader.ReadInt32(
+                    reader,
+                    "Position"),
 
-            BackupStartDate = ReadDateTime(
-                reader,
-                "BackupStartDate"),
+            BackupStartDate =
+                SqlBackupMetadataReader.ReadDateTime(
+                    reader,
+                    "BackupStartDate"),
 
-            BackupFinishDate = ReadDateTime(
-                reader,
-                "BackupFinishDate"),
+            BackupFinishDate =
+                SqlBackupMetadataReader.ReadDateTime(
+                    reader,
+                    "BackupFinishDate"),
 
-            BackupSizeBytes = Convert.ToDecimal(
-                reader["BackupSize"]),
+            BackupSizeBytes =
+                SqlBackupMetadataReader.ReadBackupSize(
+                    reader,
+                    "BackupSize"),
 
-            HasBackupChecksums = ReadBoolean(
-                reader,
-                "HasBackupChecksums"),
+            HasBackupChecksums =
+                SqlBackupMetadataReader.ReadBoolean(
+                    reader,
+                    "HasBackupChecksums"),
 
-            IsCopyOnly = ReadBoolean(
-                reader,
-                "IsCopyOnly"),
+            IsCopyOnly =
+                SqlBackupMetadataReader.ReadBoolean(
+                    reader,
+                    "IsCopyOnly"),
 
-            IsDamaged = ReadBoolean(
-                reader,
-                "IsDamaged"),
+            IsDamaged =
+                SqlBackupMetadataReader.ReadBoolean(
+                    reader,
+                    "IsDamaged"),
 
-            SoftwareVersionMajor = ReadInt32(
-                reader,
-                "SoftwareVersionMajor"),
+            SoftwareVersionMajor =
+                SqlBackupMetadataReader.ReadInt32(
+                    reader,
+                    "SoftwareVersionMajor"),
 
-            SoftwareVersionMinor = ReadInt32(
-                reader,
-                "SoftwareVersionMinor"),
+            SoftwareVersionMinor =
+                SqlBackupMetadataReader.ReadInt32(
+                    reader,
+                    "SoftwareVersionMinor"),
 
-            SoftwareVersionBuild = ReadInt32(
-                reader,
-                "SoftwareVersionBuild")
+            SoftwareVersionBuild =
+                SqlBackupMetadataReader.ReadInt32(
+                    reader,
+                    "SoftwareVersionBuild")
         };
 
         if (await reader.ReadAsync(cancellationToken))
@@ -369,11 +597,15 @@ public sealed class SqlServerBackupService
                 "Multiple backup sets are not supported.");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         return metadata;
     }
 
     private void ValidateMetadata(SqlBackupMetadata metadata)
     {
+        ArgumentNullException.ThrowIfNull(metadata);
+
         if (!string.Equals(
                 metadata.DatabaseName,
                 _connectionFactory.DatabaseName,
@@ -415,10 +647,35 @@ public sealed class SqlServerBackupService
                 "The SQL backup is marked as damaged.");
         }
 
-        if (metadata.BackupSizeBytes <= 0)
+        if (metadata.BackupSizeBytes <= 0 ||
+            decimal.Truncate(metadata.BackupSizeBytes) !=
+            metadata.BackupSizeBytes)
         {
             throw new InvalidDataException(
                 "Invalid SQL backup size.");
+        }
+
+        if (metadata.BackupStartDate == DateTime.MinValue ||
+            metadata.BackupFinishDate == DateTime.MinValue)
+        {
+            throw new InvalidDataException(
+                "Invalid SQL backup date metadata.");
+        }
+
+        if (metadata.BackupFinishDate <
+            metadata.BackupStartDate)
+        {
+            throw new InvalidDataException(
+                "The SQL backup finish date precedes " +
+                "its start date.");
+        }
+
+        if (metadata.SoftwareVersionMajor <= 0 ||
+            metadata.SoftwareVersionMinor < 0 ||
+            metadata.SoftwareVersionBuild < 0)
+        {
+            throw new InvalidDataException(
+                "Invalid SQL Server version metadata.");
         }
     }
 
@@ -437,46 +694,5 @@ public sealed class SqlServerBackupService
         return "[" +
                identifier.Replace("]", "]]") +
                "]";
-    }
-
-    private static string ReadString(
-        SqlDataReader reader,
-        string column)
-    {
-        return reader.GetString(
-            reader.GetOrdinal(column));
-    }
-
-    private static string? ReadNullableString(
-        SqlDataReader reader,
-        string column)
-    {
-        var ordinal = reader.GetOrdinal(column);
-
-        return reader.IsDBNull(ordinal)
-            ? null
-            : reader.GetString(ordinal);
-    }
-
-    private static int ReadInt32(
-        SqlDataReader reader,
-        string column)
-    {
-        return Convert.ToInt32(reader[column]);
-    }
-
-    private static bool ReadBoolean(
-        SqlDataReader reader,
-        string column)
-    {
-        return Convert.ToBoolean(reader[column]);
-    }
-
-    private static DateTime ReadDateTime(
-        SqlDataReader reader,
-        string column)
-    {
-        return reader.GetDateTime(
-            reader.GetOrdinal(column));
     }
 }

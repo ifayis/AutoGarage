@@ -58,6 +58,10 @@ public sealed class SqlBackupConnectionFactory
 
         builder.Enlist = false;
 
+        builder.ConnectRetryCount = 0;
+
+        builder.MultipleActiveResultSets = false;
+
         builder.ApplicationIntent =
             ApplicationIntent.ReadWrite;
 

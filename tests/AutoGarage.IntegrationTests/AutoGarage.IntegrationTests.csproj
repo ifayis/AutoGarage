@@ -25,8 +25,4 @@
     <ProjectReference Include="..\..\src\AutoGarage.Infrastructure\AutoGarage.Infrastructure.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Backups\SqlServer\" />
-  </ItemGroup>
-
 </Project>

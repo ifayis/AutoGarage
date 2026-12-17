@@ -51,7 +51,7 @@ public sealed class SqlBackupFailureInjectionTests
                 command,
                 cancellationToken);
         }
-    }
+    } // new SqlServerBackupService(
 
     private sealed class FailureTestContext
         : IAsyncDisposable
@@ -2501,6 +2501,146 @@ public sealed class SqlBackupFailureInjectionTests
             await File.ReadAllBytesAsync(
                 context.BackupPath));
     }
+
+
+    [Fact]
+    public async Task
+        SQL124_OriginalException_PreservedWhenFileCleanupFails()
+    {
+        await using var context = new FailureTestContext();
+
+        var original = new InvalidOperationException(
+            "C7.4 injected original execution failure.");
+
+        FileStream? fileLock = null;
+
+        try
+        {
+            var executor = new DelegateCommandExecutor(
+                (command, token) =>
+                {
+                    AssertReservedFile(
+                        command,
+                        context.BackupPath);
+
+                    fileLock = new FileStream(
+                        context.BackupPath,
+                        FileMode.Open,
+                        FileAccess.ReadWrite,
+                        FileShare.None);
+
+                    throw original;
+                });
+
+            var service = context.CreateService(executor);
+
+            var actual = await Assert.ThrowsAsync<
+                InvalidOperationException>(() =>
+                    service.CreateFullBackupAsync(
+                        context.BackupPath));
+
+            Assert.Same(original, actual);
+
+            Assert.Equal(
+                "C7.4 injected original execution failure.",
+                actual.Message);
+
+            Assert.True(
+                actual.Data.Contains("BackupCleanupFailed"),
+                "Cleanup failure was not recorded.");
+
+            Assert.Equal(
+                true,
+                actual.Data["BackupCleanupFailed"]);
+
+            Assert.IsAssignableFrom<Exception>(
+                actual.Data["BackupCleanupException"]);
+
+            Assert.Equal(
+                context.BackupPath,
+                actual.Data["BackupCleanupPath"]);
+
+            Assert.True(
+                File.Exists(context.BackupPath));
+        }
+        finally
+        {
+            fileLock?.Dispose();
+        }
+    }
+
+
+    [Fact]
+    public async Task
+        SQL125_CancellationException_PreservedWhenCleanupFails()
+    {
+        await using var context = new FailureTestContext();
+
+        using var cancellation =
+            new CancellationTokenSource();
+
+        var original = new OperationCanceledException(
+            "C7.4 injected cancellation.",
+            cancellation.Token);
+
+        FileStream? fileLock = null;
+
+        try
+        {
+            var executor = new DelegateCommandExecutor(
+                (command, token) =>
+                {
+                    AssertReservedFile(
+                        command,
+                        context.BackupPath);
+
+                    fileLock = new FileStream(
+                        context.BackupPath,
+                        FileMode.Open,
+                        FileAccess.ReadWrite,
+                        FileShare.None);
+
+                    throw original;
+                });
+
+            var service = context.CreateService(executor);
+
+            var actual = await Assert.ThrowsAsync<
+                OperationCanceledException>(() =>
+                    service.CreateFullBackupAsync(
+                        context.BackupPath,
+                        cancellation.Token));
+
+            Assert.Same(original, actual);
+
+            Assert.Equal(
+                "C7.4 injected cancellation.",
+                actual.Message);
+
+            Assert.True(
+                actual.Data.Contains("BackupCleanupFailed"),
+                "Secondary cleanup failure was not recorded.");
+
+            Assert.Equal(
+                true,
+                actual.Data["BackupCleanupFailed"]);
+
+            Assert.IsAssignableFrom<Exception>(
+                actual.Data["BackupCleanupException"]);
+
+            Assert.Equal(
+                context.BackupPath,
+                actual.Data["BackupCleanupPath"]);
+
+            Assert.True(
+                File.Exists(context.BackupPath));
+        }
+        finally
+        {
+            fileLock?.Dispose();
+        }
+    }
+
 
     private sealed class RecordingTerminationGuard
     : ISqlBackupTerminationGuard

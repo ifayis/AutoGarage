@@ -10,20 +10,18 @@ public sealed class SqlServerBackupService
     : ISqlServerBackupService
 {
     private readonly SqlBackupConnectionFactory _connectionFactory;
-
     private readonly SqlBackupPathValidator _pathValidator;
-
     private readonly int _backupTimeout;
-
     private readonly int _verificationTimeout;
-
     private readonly SqlBackupFileCleanup _fileCleanup;
-
     private readonly SqlBackupOperationLock _operationLock;
-
     private readonly ISqlBackupCommandExecutor _commandExecutor;
-
     private readonly ISqlBackupTerminationGuard _terminationGuard;
+    private readonly SqlBackupRecoveryJournal? _recoveryJournal;
+    private readonly SqlBackupRecoveryGate? _recoveryGate;
+
+
+
 
     public SqlServerBackupService(
         SqlBackupConnectionFactory connectionFactory,
@@ -35,6 +33,11 @@ public sealed class SqlServerBackupService
             options,
             new SqlBackupCommandExecutor())
     {
+        var recovery =
+            SqlBackupProductionRecovery.Create(pathValidator);
+
+        _recoveryJournal = recovery.Journal;
+        _recoveryGate = recovery.Gate;
     }
 
     internal SqlServerBackupService(
@@ -59,12 +62,38 @@ public sealed class SqlServerBackupService
         SqlServerBackupOptions options,
         ISqlBackupCommandExecutor commandExecutor,
         ISqlBackupTerminationGuard terminationGuard)
+        : this(
+            connectionFactory,
+            pathValidator,
+            options,
+            commandExecutor,
+            terminationGuard,
+            null,
+            null)
+    {
+    }
+
+    internal SqlServerBackupService(
+        SqlBackupConnectionFactory connectionFactory,
+        SqlBackupPathValidator pathValidator,
+        SqlServerBackupOptions options,
+        ISqlBackupCommandExecutor commandExecutor,
+        ISqlBackupTerminationGuard terminationGuard,
+        SqlBackupRecoveryJournal? recoveryJournal,
+        SqlBackupRecoveryGate? recoveryGate)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentNullException.ThrowIfNull(pathValidator);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(commandExecutor);
         ArgumentNullException.ThrowIfNull(terminationGuard);
+
+        if ((recoveryJournal is null) != (recoveryGate is null))
+        {
+            throw new ArgumentException(
+                "Recovery journal and recovery gate " +
+                "must be provided together.");
+        }
 
         options.Validate();
 
@@ -85,7 +114,12 @@ public sealed class SqlServerBackupService
 
         _commandExecutor = commandExecutor;
         _terminationGuard = terminationGuard;
+
+        _recoveryJournal = recoveryJournal;
+        _recoveryGate = recoveryGate;
     }
+
+
     public async Task CreateFullBackupAsync(
         string serverBackupPath,
         CancellationToken cancellationToken = default)
@@ -96,9 +130,24 @@ public sealed class SqlServerBackupService
             await _operationLock.AcquireAsync(
                 cancellationToken);
 
+        using var crossProcessLock =
+            await SqlBackupCrossProcessLock.AcquireAsync(
+                cancellationToken);
+
         var path =
             _pathValidator.ValidateForCreation(
                 serverBackupPath);
+
+        Guid? recoveryOperationId = null;
+
+        if (_recoveryGate is not null)
+        {
+            _recoveryGate.RequireSafeToStart();
+
+            recoveryOperationId = _recoveryJournal!.Begin(
+                _connectionFactory.DatabaseName,
+                Path.GetFileName(path));
+        }
 
         var ownsBackupFile = false;
 
@@ -137,6 +186,13 @@ public sealed class SqlServerBackupService
                     throw new InvalidOperationException(
                         "SQL backup execution identity " +
                         "could not be captured.");
+                }
+
+                if (recoveryOperationId.HasValue)
+                {
+                    _recoveryJournal!.AttachExecutionIdentity(
+                        recoveryOperationId.Value,
+                        executionIdentity);
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -212,6 +268,7 @@ public sealed class SqlServerBackupService
 
             _pathValidator.ValidateExisting(path);
         }
+
         catch (Exception exception)
         {
             if (ownsBackupFile)
@@ -223,7 +280,20 @@ public sealed class SqlServerBackupService
                     exception);
             }
 
+            if (recoveryOperationId.HasValue)
+            {
+                exception.Data["BackupRecoveryPending"] = true;
+                exception.Data["BackupRecoveryOperationId"] =
+                    recoveryOperationId.Value;
+            }
+
             throw;
+        }
+
+        if (recoveryOperationId.HasValue)
+        {
+            _recoveryJournal!.MarkCompleted(
+                recoveryOperationId.Value);
         }
     }
 
@@ -278,9 +348,6 @@ public sealed class SqlServerBackupService
 
             try
             {
-                // Do not use the original cancellation token.
-                // The termination guard has its own deadline.
-
                 var result =
                     await _terminationGuard
                         .ConfirmTerminationAsync(
@@ -364,6 +431,10 @@ public sealed class SqlServerBackupService
             await _operationLock.AcquireAsync(
                 cancellationToken);
 
+        using var crossProcessLock =
+            await SqlBackupCrossProcessLock.AcquireAsync(
+                cancellationToken);
+
         var path =
             _pathValidator.ValidateExisting(
                 serverBackupPath);
@@ -410,6 +481,10 @@ public sealed class SqlServerBackupService
 
         using var operationLock =
             await _operationLock.AcquireAsync(
+                cancellationToken);
+
+        using var crossProcessLock =
+            await SqlBackupCrossProcessLock.AcquireAsync(
                 cancellationToken);
 
         var path =
@@ -614,8 +689,6 @@ public sealed class SqlServerBackupService
             throw new InvalidDataException(
                 "The backup belongs to a different database.");
         }
-
-        // SQL Server BackupType 1 = full database backup.
 
         if (metadata.BackupType != 1)
         {

@@ -10,7 +10,9 @@ internal enum SqlBackupJournalState
     Pending,
     Completed,
     Recovering,
-    Resolved
+    Resolved,
+    Finalizing,
+    Finalized
 }
 
 internal sealed record SqlBackupJournalRecord(
@@ -67,6 +69,8 @@ internal sealed class SqlBackupRecoveryJournal
                 ".completed" => SqlBackupJournalState.Completed,
                 ".recovering" => SqlBackupJournalState.Recovering,
                 ".resolved" => SqlBackupJournalState.Resolved,
+                ".finalizing" => SqlBackupJournalState.Finalizing,
+                ".finalized" => SqlBackupJournalState.Finalized,
                 _ => throw new InvalidDataException(
                     "Unexpected journal file: " + fileName)
             };
@@ -134,7 +138,8 @@ internal sealed class SqlBackupRecoveryJournal
 
         if (records.Any(x =>
                 x.State == SqlBackupJournalState.Pending ||
-                x.State == SqlBackupJournalState.Recovering))
+                x.State == SqlBackupJournalState.Recovering ||
+                x.State == SqlBackupJournalState.Finalizing))
         {
             throw new InvalidOperationException(
                 "Unresolved SQL backup recovery state detected.");
@@ -272,6 +277,7 @@ internal sealed class SqlBackupRecoveryJournal
         }
     }
 
+
     private sealed class SqlBackupJournalPayload
     {
         public Guid OperationId { get; set; }
@@ -401,6 +407,8 @@ internal sealed class SqlBackupRecoveryJournal
             SqlBackupJournalState.Completed => ".completed",
             SqlBackupJournalState.Recovering => ".recovering",
             SqlBackupJournalState.Resolved => ".resolved",
+            SqlBackupJournalState.Finalizing => ".finalizing",
+            SqlBackupJournalState.Finalized => ".finalized",
             _ => throw new InvalidDataException(
                 "Unknown recovery journal state.")
         };
@@ -422,6 +430,67 @@ internal sealed class SqlBackupRecoveryJournal
             ValidateIdentity(payload.ExecutionIdentity);
 
         return payload.ExecutionIdentity;
+    }
+
+
+    public void MarkFinalized(Guid operationId)
+    {
+        if (operationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Operation ID cannot be empty.",
+                nameof(operationId));
+        }
+
+        ValidateDirectory();
+
+        var matching = Inspect()
+            .Where(x => x.OperationId == operationId)
+            .ToArray();
+
+        if (matching.Length != 1 ||
+            matching[0].State != SqlBackupJournalState.Finalizing)
+        {
+            throw new InvalidOperationException(
+                "Only a uniquely finalizing backup " +
+                "can be marked as finalized.");
+        }
+
+        File.Move(
+            GetPath(operationId, ".finalizing"),
+            GetPath(operationId, ".finalized"),
+            overwrite: false);
+    }
+
+
+
+    public void MarkFinalizing(Guid operationId)
+    {
+        if (operationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Operation ID cannot be empty.",
+                nameof(operationId));
+        }
+
+        ValidateDirectory();
+
+        var matching = Inspect()
+            .Where(x => x.OperationId == operationId)
+            .ToArray();
+
+        if (matching.Length != 1 ||
+            matching[0].State != SqlBackupJournalState.Completed)
+        {
+            throw new InvalidOperationException(
+                "Only a uniquely completed SQL backup " +
+                "can enter finalization.");
+        }
+
+        File.Move(
+            GetPath(operationId, ".completed"),
+            GetPath(operationId, ".finalizing"),
+            overwrite: false);
     }
 
 

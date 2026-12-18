@@ -61,6 +61,17 @@ public sealed class SqlBackupRecoveryServiceIntegrationTests
                     "Set AUTOGARAGE_RUN_SQL_BACKUP_TESTS=1.");
             }
 
+            var testRoot = Path.Combine(
+                Path.GetTempPath(),
+                "AutoGarage-SQLRecovery-" + Guid.NewGuid().ToString("N"));
+
+            var storageOptions = new BackupStorageOptions
+            {
+                RootDirectory = testRoot
+            };
+
+            Directory.CreateDirectory(storageOptions.SqlStagingDirectory);
+
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(
                     new Dictionary<string, string?>
@@ -86,11 +97,9 @@ public sealed class SqlBackupRecoveryServiceIntegrationTests
                     "Unexpected integration test database.");
             }
 
-            Validator = new SqlBackupPathValidator(
-                new BackupStorageOptions());
+            Validator = new SqlBackupPathValidator(storageOptions);
 
-            BackupPath = Validator.CreateBackupPath(
-                Guid.NewGuid());
+            BackupPath = Validator.CreateBackupPath(Guid.NewGuid());
 
             Validator.ValidateForCreation(BackupPath);
 

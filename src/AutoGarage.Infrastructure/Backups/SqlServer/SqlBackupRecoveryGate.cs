@@ -28,7 +28,8 @@ internal sealed class SqlBackupRecoveryGate
 
         if (records.Any(x =>
                 x.State == SqlBackupJournalState.Pending ||
-                x.State == SqlBackupJournalState.Recovering))
+                x.State == SqlBackupJournalState.Recovering ||
+                x.State == SqlBackupJournalState.Finalizing))
         {
             throw new InvalidOperationException(
                 "An unresolved SQL backup journal entry exists. " +
@@ -78,26 +79,26 @@ internal sealed class SqlBackupRecoveryGate
             }
         }
 
+
         foreach (var record in records)
         {
-            if (record.State !=
-                SqlBackupJournalState.Completed)
-            {
+            if (record.State != SqlBackupJournalState.Completed)
                 continue;
-            }
 
-            var fileExists = staging.Entries.Any(x =>
-                x.Kind == SqlStagingEntryKind.CandidateBackup &&
-                string.Equals(
-                    x.Name,
-                    record.BackupFileName,
-                    StringComparison.OrdinalIgnoreCase));
+            var matchingFiles = staging.Entries
+                .Where(x =>
+                    x.Kind == SqlStagingEntryKind.CandidateBackup &&
+                    string.Equals(
+                        x.Name,
+                        record.BackupFileName,
+                        StringComparison.OrdinalIgnoreCase))
+                .ToArray();
 
-            if (!fileExists)
+            if (matchingFiles.Length != 1)
             {
                 throw new InvalidOperationException(
-                    "A completed backup journal entry has no " +
-                    "matching staging file: " +
+                    "A completed SQL backup journal record has " +
+                    "no corresponding plaintext staging file: " +
                     record.BackupFileName);
             }
         }

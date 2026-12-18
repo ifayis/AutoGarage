@@ -65,6 +65,10 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ApplicationVersion")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<DateTime?>("BackupCompletedAt")
                         .HasColumnType("datetime2");
 
@@ -85,15 +89,226 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                     b.Property<long?>("CreatedBy")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("DatabaseName")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("DeletedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("EncryptionKeyId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("ErrorMessage")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ExternalBackupPath")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<DateTime?>("ExternalCopyCreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ExternalCopyError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<long?>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IncludesApplicationFiles")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IncludesDatabase")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsEncrypted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsExternalCopyCreated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsMonthlyRecoveryPoint")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsProtected")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("IsSuccessful")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("LatestMigration")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int?>("PackageFormatVersion")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("RetainUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Sha256Checksum")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("SqlServerVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("UpdatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("VerificationError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("VerifiedBy")
+                        .HasColumnType("bigint");
+
                     b.HasKey("BackupHistoryId");
 
-                    b.ToTable("BackupHistories");
+                    b.HasIndex("IsDeleted", "BackupStartedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_BackupHistories_Deleted_StartedAt");
+
+                    b.HasIndex("IsMonthlyRecoveryPoint", "BackupStartedAt")
+                        .HasDatabaseName("IX_BackupHistories_MonthlyRecoveryPoint");
+
+                    b.HasIndex("Status", "BackupStartedAt")
+                        .HasDatabaseName("IX_BackupHistories_Status_StartedAt");
+
+                    b.HasIndex("IsDeleted", "IsProtected", "RetainUntilUtc")
+                        .HasDatabaseName("IX_BackupHistories_Retention");
+
+                    b.ToTable("BackupHistories", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_BackupHistories_FileSizeBytes", "[FileSizeBytes] IS NULL OR [FileSizeBytes] > 0");
+
+                            t.HasCheckConstraint("CK_BackupHistories_PackageFormatVersion", "[PackageFormatVersion] IS NULL OR [PackageFormatVersion] >= 1");
+
+                            t.HasCheckConstraint("CK_BackupHistories_Sha256Checksum", "[Sha256Checksum] IS NULL OR (LEN([Sha256Checksum]) = 64 AND [Sha256Checksum] COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9A-Fa-f]%')");
+
+                            t.HasCheckConstraint("CK_BackupHistories_Status", "[Status] IS NULL OR [Status] IN ('Pending', 'InProgress', 'Completed', 'Failed', 'Cancelled', 'Interrupted')");
+
+                            t.HasCheckConstraint("CK_BackupHistories_StatusSuccess", "[Status] IS NULL OR ([Status] = 'Completed' AND [IsSuccessful] = 1) OR ([Status] <> 'Completed' AND [IsSuccessful] = 0)");
+                        });
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.BackupSettings", b =>
+                {
+                    b.Property<Guid>("BackupSettingsId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("CreatePreRestoreBackup")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("DailyRetentionDays")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExternalBackupPath")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<bool>("IsAutomaticBackupEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsEncryptionRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsExternalBackupEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MonthlyRetentionMonths")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("RunMissedBackupOnStartup")
+                        .HasColumnType("bit");
+
+                    b.Property<TimeOnly>("ScheduledTime")
+                        .HasColumnType("time(0)");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("UpdatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("VerifyAfterBackup")
+                        .HasColumnType("bit");
+
+                    b.HasKey("BackupSettingsId");
+
+                    b.ToTable("BackupSettings", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_BackupSettings_DailyRetentionDays", "[DailyRetentionDays] BETWEEN 1 AND 365");
+
+                            t.HasCheckConstraint("CK_BackupSettings_EncryptionRequired", "[IsEncryptionRequired] = 1");
+
+                            t.HasCheckConstraint("CK_BackupSettings_ExternalBackupPath", "[IsExternalBackupEnabled] = 0 OR ([ExternalBackupPath] IS NOT NULL AND LEN(LTRIM(RTRIM([ExternalBackupPath]))) > 0)");
+
+                            t.HasCheckConstraint("CK_BackupSettings_MonthlyRetentionMonths", "[MonthlyRetentionMonths] BETWEEN 1 AND 120");
+
+                            t.HasCheckConstraint("CK_BackupSettings_PreRestoreBackupRequired", "[CreatePreRestoreBackup] = 1");
+
+                            t.HasCheckConstraint("CK_BackupSettings_Singleton", "[BackupSettingsId] = '8f3d9a71-6b24-4c85-9e12-7a50d6f2b301'");
+
+                            t.HasCheckConstraint("CK_BackupSettings_TimeZone", "[TimeZone] = 'Asia/Muscat'");
+
+                            t.HasCheckConstraint("CK_BackupSettings_VerificationRequired", "[VerifyAfterBackup] = 1");
+                        });
                 });
 
             modelBuilder.Entity("AutoGarage.Domain.Entities.Category", b =>

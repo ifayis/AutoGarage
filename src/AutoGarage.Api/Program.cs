@@ -14,6 +14,11 @@ using AutoGarage.Application.Interfaces.Data;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Security;
 using AutoGarage.Application.Interfaces.Services;
+using AutoGarage.Infrastructure.Backups;
+using AutoGarage.Infrastructure.Backups.Options;
+using AutoGarage.Infrastructure.Backups.Security;
+using AutoGarage.Infrastructure.Backups.SqlServer;
+using AutoGarage.Infrastructure.Backups.Storage;
 using AutoGarage.Infrastructure.Data;
 using AutoGarage.Infrastructure.Documents.Invoices;
 using AutoGarage.Infrastructure.Repositories;
@@ -129,6 +134,40 @@ builder.Services.AddScoped<ISaleInvoicePdfService, SaleInvoicePdfService>();
 builder.Services.AddScoped<ISaleReceiptPdfService, SaleReceiptPdfService>();
 builder.Services.AddScoped<IVehicleRepository, VehicleRepository>();
 builder.Services.AddScoped<IVehicleService, VehicleService>();
+
+
+builder.Services.AddSingleton(
+    builder.Configuration
+        .GetSection(BackupStorageOptions.SectionName)
+        .Get<BackupStorageOptions>()
+    ?? new BackupStorageOptions());
+
+builder.Services.AddSingleton(
+    builder.Configuration
+        .GetSection(SqlServerBackupOptions.SectionName)
+        .Get<SqlServerBackupOptions>()
+    ?? new SqlServerBackupOptions());
+
+builder.Services.AddSingleton<SqlBackupPathValidator>();
+builder.Services.AddSingleton<SqlBackupConnectionFactory>();
+
+builder.Services.AddScoped<
+    ISqlServerBackupService,
+    SqlServerBackupService>();
+
+builder.Services.AddSingleton<
+    IBackupStorageService,
+    BackupStorageService>();
+
+builder.Services.AddSingleton<BackupKeyProtectionService>();
+builder.Services.AddSingleton<BackupRecoveryKeyService>();
+builder.Services.AddSingleton<IBackupEncryptionService, BackupEncryptionService>();
+builder.Services.AddSingleton<BackupFileIntegrityService>();
+builder.Services.AddScoped<IBackupHistoryRepository, BackupHistoryRepository>();
+builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
+builder.Services.AddScoped<IBackupCatalogService, BackupCatalogService>();
+builder.Services.AddScoped<IBackupHistoryRepository, BackupHistoryRepository>();
+builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

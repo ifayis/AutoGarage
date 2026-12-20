@@ -168,6 +168,7 @@ builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>(
 builder.Services.AddScoped<IBackupCatalogService, BackupCatalogService>();
 builder.Services.AddScoped<IBackupHistoryRepository, BackupHistoryRepository>();
 builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
+builder.Services.AddStagedBackupWorkflow();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(
@@ -219,6 +220,49 @@ QuestPDF.Settings.License =
 InvoicePdfFontConfiguration.Initialize();
 
 var app = builder.Build();
+
+
+
+if (app.Environment.IsDevelopment() &&
+    Environment.GetEnvironmentVariable(
+        "AUTOGARAGE_VALIDATE_BACKUP_CATALOG") == "1")
+{
+    using var scope = app.Services.CreateScope();
+
+    var connectionFactory = scope.ServiceProvider
+        .GetRequiredService<SqlBackupConnectionFactory>();
+
+    var databaseName = connectionFactory.DatabaseName;
+
+    if (!string.Equals(
+            databaseName,
+            "AutoGarageDb",
+            StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            "Backup target mismatch. Expected AutoGarageDb.");
+    }
+
+    app.Logger.LogInformation(
+        "Verified backup target database: {DatabaseName}",
+        databaseName);
+
+    await app.Services
+        .ValidateProductionBackupConsistencyAsync();
+
+    app.Logger.LogInformation(
+        "Production backup journal and catalog consistency validation succeeded.");
+
+    if (!app.Services.IsBackupEncryptionKeyInitialized())
+    {
+        throw new InvalidOperationException(
+            "Production backup recovery key is not initialized.");
+    }
+
+    app.Logger.LogInformation(
+        "Production backup recovery key initialization verified.");
+}
+
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

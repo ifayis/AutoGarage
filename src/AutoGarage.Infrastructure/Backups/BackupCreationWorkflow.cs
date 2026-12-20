@@ -1,11 +1,12 @@
 ﻿
 using AutoGarage.Application.Features.Backups;
+using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Enums;
 using AutoGarage.Infrastructure.Backups.SqlServer;
 
 namespace AutoGarage.Infrastructure.Backups;
 
-internal sealed class BackupCreationWorkflow
+internal sealed class BackupCreationWorkflow : IBackupCreationWorkflow
 {
     private readonly BackupPackageCreationService _packageCreation;
     private readonly SqlBackupPackageFinalizer _finalizer;
@@ -21,7 +22,7 @@ internal sealed class BackupCreationWorkflow
             throw new ArgumentNullException(nameof(finalizer));
     }
 
-    internal async Task<BackupOperationResponse> CreateAsync(
+    public async Task<BackupOperationResponse> CreateAsync(
         CreateBackupRequest request,
         CancellationToken cancellationToken = default)
     {

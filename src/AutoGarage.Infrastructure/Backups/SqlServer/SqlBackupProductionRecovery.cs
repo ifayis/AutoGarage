@@ -1,4 +1,7 @@
 ﻿
+using AutoGarage.Application.Interfaces.Services;
+using AutoGarage.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.IO;
 
@@ -26,8 +29,6 @@ internal static class SqlBackupProductionRecovery
             "Temp",
             "SqlStaging");
 
-        // Derive the actual staging directory from the
-        // application's existing path validator.
         var configuredBackupPath =
             pathValidator.CreateBackupPath(Guid.NewGuid());
 
@@ -51,7 +52,6 @@ internal static class SqlBackupProductionRecovery
             stagingDirectory);
     }
 
-    // Internal test seam: callers supply isolated directories.
     internal static SqlBackupRecoveryDependencies
         CreateForDirectories(
             string recoveryDirectory,
@@ -70,8 +70,6 @@ internal static class SqlBackupProductionRecovery
             journal,
             inspector);
 
-        // Inspect immediately; never treat an unreadable
-        // journal as an empty journal.
         gate.RequireSafeToStart();
 
         return new SqlBackupRecoveryDependencies(
@@ -130,6 +128,102 @@ internal static class SqlBackupProductionRecovery
             throw new InvalidDataException(
                 "Unsafe recovery directory component: " +
                 path);
+        }
+    }
+
+
+    public static async Task ValidateProductionBackupConsistencyAsync(
+        this IServiceProvider services,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var scope = services.CreateScope();
+
+        // Resolving this service invokes the existing production
+        // path validation and recovery gate.
+        var journal = scope.ServiceProvider
+            .GetRequiredService<SqlBackupRecoveryJournal>();
+
+        var catalog = scope.ServiceProvider
+            .GetRequiredService<IBackupCatalogService>();
+
+        var records = journal.Inspect();
+
+        // Never approve a new backup while an earlier
+        // plaintext operation remains unresolved.
+        if (records.Any(x =>
+            x.State is SqlBackupJournalState.Pending
+                or SqlBackupJournalState.Completed
+                or SqlBackupJournalState.Recovering
+                or SqlBackupJournalState.Finalizing))
+        {
+            throw new InvalidOperationException(
+                "Unresolved SQL backup journal state detected.");
+        }
+
+        var histories = await catalog.GetAllAsync(
+            cancellationToken);
+
+        // Detect incomplete catalog entries even if the
+        // corresponding journal record is missing.
+        var pending = histories.Where(x =>
+            x.Status == BackupStatus.InProgress.ToString() ||
+            x.FailureCode == "StagingFinalizationPending")
+            .ToArray();
+
+        if (pending.Length != 0)
+        {
+            throw new InvalidOperationException(
+                "Incomplete backup catalog records detected: " +
+                string.Join(", ",
+                    pending.Select(x => x.BackupHistoryId)));
+        }
+
+        // Every finalized journal should have a matching,
+        // successfully completed catalog record.
+        foreach (var record in records.Where(x =>
+            x.State == SqlBackupJournalState.Finalized))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var backupName = record.BackupFileName;
+
+            if (!string.Equals(
+                    Path.GetExtension(backupName),
+                    ".bak",
+                    StringComparison.OrdinalIgnoreCase) ||
+                !Guid.TryParseExact(
+                    Path.GetFileNameWithoutExtension(backupName),
+                    "N",
+                    out var backupId))
+            {
+                throw new InvalidDataException(
+                    "Invalid finalized backup identity.");
+            }
+
+            var history = await catalog.GetByIdAsync(
+                backupId,
+                cancellationToken);
+
+            var expectedPackageName =
+                $"{backupId:N}{Options.BackupStorageOptions.PackageExtension}";
+
+            if (history is null ||
+                history.IsDeleted ||
+                history.BackupFileName != expectedPackageName ||
+                history.Status != BackupStatus.Completed.ToString() ||
+                !history.IsSuccessful ||
+                !history.IsEncrypted ||
+                !history.IsVerified ||
+                !history.IncludesDatabase ||
+                history.FailureCode is not null)
+            {
+                throw new InvalidOperationException(
+                    "Finalized journal and catalog disagree: " +
+                    backupId);
+            }
         }
     }
 }

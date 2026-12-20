@@ -218,8 +218,5 @@ public sealed class BackupPackageCreationService
                 throw new IOException(
                     "Backup package storage cannot contain reparse points.");
         }
-
-        // ACL validation/provisioning is a separate deployment prerequisite.
-        // No attempt is made here to declare the ACL secure.
     }
 }

@@ -1,12 +1,17 @@
-﻿using System.Security.Cryptography;
-using AutoGarage.Application.Features.Backups;
+﻿using AutoGarage.Application.Features.Backups;
+using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Enums;
 using AutoGarage.Infrastructure.Backups;
 using AutoGarage.Infrastructure.Backups.Options;
 using AutoGarage.Infrastructure.Backups.Security;
 using AutoGarage.Infrastructure.Backups.SqlServer;
 using AutoGarage.Infrastructure.Backups.Storage;
+using AutoGarage.Infrastructure.Data;
+using AutoGarage.Infrastructure.Repositories;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using System.Security.Cryptography;
 using Xunit;
 
 namespace AutoGarage.IntegrationTests.Backups.SqlServer;
@@ -23,10 +28,56 @@ public sealed class BackupCreationWorkflowE2ETests
         "Integrated Security=True;" +
         "TrustServerCertificate=True;";
 
+
+    private const string CatalogDatabase =
+        "AutoGarage_BackupCatalogTests";
+
+    private const string CatalogConnectionString =
+        @"Server=localhost\SQLEXPRESS;" +
+        "Database=AutoGarage_BackupCatalogTests;" +
+        "Integrated Security=True;" +
+        "TrustServerCertificate=True;";
+
+    private static AutoGarageDbContext CreateCatalogContext()
+    {
+        var builder = new SqlConnectionStringBuilder(
+            CatalogConnectionString);
+
+        if (!string.Equals(
+            builder.InitialCatalog,
+            CatalogDatabase,
+            StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Catalog integration database mismatch.");
+        }
+
+        var options =
+            new DbContextOptionsBuilder<AutoGarageDbContext>()
+                .UseSqlServer(CatalogConnectionString)
+                .Options;
+
+        return new AutoGarageDbContext(options);
+    }
+
+
     [Fact]
     public async Task FullWorkflow_CreatesEncryptedBackupAndFinalizes()
     {
         Assert.True(OperatingSystem.IsWindows());
+
+
+        var useEfCatalog =
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_E2E_USE_EF_CATALOG") == "1";
+
+        if (useEfCatalog &&
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_RUN_CATALOG_TESTS") != "1")
+        {
+            throw new InvalidOperationException(
+                "EF catalog integration requires explicit opt-in.");
+        }
 
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(
@@ -168,10 +219,39 @@ public sealed class BackupCreationWorkflowE2ETests
         await keys.InitializeAsync(passphrase);
         Assert.True(keys.IsInitialized);
 
+
         var encryption = new BackupEncryptionService(keys);
         var storage = new BackupStorageService(options);
-        var catalog = new InMemoryBackupCatalog();
         var integrity = new BackupFileIntegrityService();
+
+        await using var catalogContext = useEfCatalog
+            ? CreateCatalogContext()
+            : null;
+
+        if (useEfCatalog)
+        {
+            if (!await catalogContext!.Database.CanConnectAsync())
+            {
+                throw new InvalidOperationException(
+                    "EF Core catalog test database is unavailable.");
+            }
+
+
+            var pendingMigrations = await catalogContext.Database
+                .GetPendingMigrationsAsync();
+
+            if (pendingMigrations.Any())
+            {
+                throw new InvalidOperationException(
+                    "Catalog test database has pending migrations.");
+            }
+        }
+
+        IBackupCatalogService catalog = useEfCatalog
+            ? new BackupCatalogService(
+                new BackupHistoryRepository(catalogContext!),
+                catalogContext!)
+            : new InMemoryBackupCatalog();
 
         var packageCreation = new BackupPackageCreationService(
             sql,
@@ -255,6 +335,39 @@ public sealed class BackupCreationWorkflowE2ETests
         Assert.NotNull(history.Sha256Checksum);
         Assert.True(history.FileSizeBytes > 0);
 
+        if (useEfCatalog)
+        {
+            await using var verificationContext =
+                CreateCatalogContext();
+
+            var verificationCatalog = new BackupCatalogService(
+                new BackupHistoryRepository(verificationContext),
+                verificationContext);
+
+            var persisted = await verificationCatalog.GetByIdAsync(
+                result.BackupHistoryId);
+
+            Assert.NotNull(persisted);
+
+            Assert.Equal(
+                BackupStatus.Completed.ToString(),
+                persisted.Status);
+
+            Assert.True(persisted.IsSuccessful);
+            Assert.True(persisted.IsEncrypted);
+            Assert.True(persisted.IsVerified);
+            Assert.True(persisted.IncludesDatabase);
+
+            Assert.NotNull(persisted.BackupCompletedAt);
+            Assert.NotNull(persisted.Sha256Checksum);
+            Assert.True(persisted.FileSizeBytes > 0);
+
+            Assert.Equal(
+                history.Sha256Checksum,
+                persisted.Sha256Checksum);
+        }
+
+
         var packagePath = Path.Combine(
             options.PackageDirectory,
             $"{result.BackupHistoryId:N}" +
@@ -262,8 +375,6 @@ public sealed class BackupCreationWorkflowE2ETests
 
         Assert.True(File.Exists(packagePath));
 
-        // Verify package can also be opened with the
-        // independent recovery-passphrase path.
         await using (var stored = await storage.OpenReadAsync(
             result.BackupHistoryId))
         {
@@ -289,5 +400,263 @@ public sealed class BackupCreationWorkflowE2ETests
             record.BackupFileName);
 
         gate.RequireSafeToStart();
+
+
+        if (useEfCatalog &&
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_TEST_FINALIZED_RECONCILIATION") == "1")
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => finalizer.ReconcileFinalizedAsync(
+                    result.BackupHistoryId));
+
+            await using (var interruptedContext =
+                CreateCatalogContext())
+            {
+                var interruptedCatalog =
+                    new BackupCatalogService(
+                        new BackupHistoryRepository(
+                            interruptedContext),
+                        interruptedContext);
+
+                var interruptedHistory =
+                    await interruptedCatalog.GetByIdAsync(
+                        result.BackupHistoryId);
+
+                Assert.NotNull(interruptedHistory);
+
+                Assert.Equal(
+                    BackupStatus.Completed.ToString(),
+                    interruptedHistory.Status);
+
+                interruptedHistory.Status =
+                    BackupStatus.InProgress.ToString();
+
+                interruptedHistory.IsSuccessful = false;
+
+                interruptedHistory.FailureCode =
+                    "StagingFinalizationPending";
+
+                interruptedHistory.BackupCompletedAt = null;
+
+                interruptedHistory.UpdatedAt =
+                    DateTime.UtcNow;
+
+                await interruptedCatalog.UpsertAsync(
+                    interruptedHistory);
+            }
+
+            await using (var checkContext =
+                CreateCatalogContext())
+            {
+                var pendingHistory =
+                    await checkContext.BackupHistories
+                        .AsNoTracking()
+                        .SingleAsync(x =>
+                            x.BackupHistoryId ==
+                            result.BackupHistoryId);
+
+                Assert.Equal(
+                    BackupStatus.InProgress.ToString(),
+                    pendingHistory.Status);
+
+                Assert.False(pendingHistory.IsSuccessful);
+
+                Assert.Equal(
+                    "StagingFinalizationPending",
+                    pendingHistory.FailureCode);
+            }
+
+            var originalChecksum = history.Sha256Checksum!;
+
+            try
+            {
+                await using (var tamperContext =
+                    CreateCatalogContext())
+                {
+                    var tamperCatalog = new BackupCatalogService(
+                        new BackupHistoryRepository(tamperContext),
+                        tamperContext);
+
+                    var pending = await tamperCatalog.GetByIdAsync(
+                        result.BackupHistoryId);
+
+                    Assert.NotNull(pending);
+
+                    pending.Sha256Checksum = new string('0', 64);
+
+                    await tamperCatalog.UpsertAsync(pending);
+                }
+
+                await using (var rejectionContext =
+                    CreateCatalogContext())
+                {
+                    var rejectionCatalog = new BackupCatalogService(
+                        new BackupHistoryRepository(rejectionContext),
+                        rejectionContext);
+
+                    var rejectionFinalizer =
+                        new SqlBackupPackageFinalizer(
+                            journal,
+                            terminationGuard,
+                            rejectionCatalog,
+                            storage,
+                            encryption,
+                            integrity,
+                            paths,
+                            options);
+
+                    await Assert.ThrowsAsync<InvalidDataException>(
+                        () => rejectionFinalizer.ReconcileFinalizedAsync(
+                            result.BackupHistoryId));
+                }
+
+                await using (var verifyContext =
+                    CreateCatalogContext())
+                {
+                    var pending = await verifyContext.BackupHistories
+                        .AsNoTracking()
+                        .SingleAsync(x =>
+                            x.BackupHistoryId ==
+                            result.BackupHistoryId);
+
+                    Assert.Equal(
+                        BackupStatus.InProgress.ToString(),
+                        pending.Status);
+
+                    Assert.False(pending.IsSuccessful);
+                }
+
+                Assert.True(File.Exists(packagePath));
+                Assert.False(File.Exists(plaintextPath));
+
+                Assert.Equal(
+                    SqlBackupJournalState.Finalized,
+                    Assert.Single(journal.Inspect()).State);
+            }
+            finally
+            {
+                await using var restoreContext =
+                    CreateCatalogContext();
+
+                var restoreCatalog = new BackupCatalogService(
+                    new BackupHistoryRepository(restoreContext),
+                    restoreContext);
+
+                var pending = await restoreCatalog.GetByIdAsync(
+                    result.BackupHistoryId);
+
+                if (pending is not null)
+                {
+                    pending.Sha256Checksum = originalChecksum;
+                    await restoreCatalog.UpsertAsync(pending);
+                }
+            }
+
+
+
+            await using (var reconciliationContext =
+                CreateCatalogContext())
+            {
+                var reconciliationCatalog =
+                    new BackupCatalogService(
+                        new BackupHistoryRepository(
+                            reconciliationContext),
+                        reconciliationContext);
+
+                var reconciliationFinalizer =
+                    new SqlBackupPackageFinalizer(
+                        journal,
+                        terminationGuard,
+                        reconciliationCatalog,
+                        storage,
+                        encryption,
+                        integrity,
+                        paths,
+                        options);
+
+                await reconciliationFinalizer.ReconcileFinalizedAsync(
+                    result.BackupHistoryId);
+            }
+
+            await using (var finalContext =
+                CreateCatalogContext())
+            {
+                var finalHistory =
+                    await finalContext.BackupHistories
+                        .AsNoTracking()
+                        .SingleAsync(x =>
+                            x.BackupHistoryId ==
+                            result.BackupHistoryId);
+
+                Assert.Equal(
+                    BackupStatus.Completed.ToString(),
+                    finalHistory.Status);
+
+                Assert.True(finalHistory.IsSuccessful);
+
+                Assert.True(finalHistory.IsEncrypted);
+                Assert.True(finalHistory.IsVerified);
+                Assert.True(finalHistory.IncludesDatabase);
+
+                Assert.Null(finalHistory.FailureCode);
+
+                Assert.NotNull(
+                    finalHistory.BackupCompletedAt);
+
+                Assert.Equal(
+                    history.Sha256Checksum,
+                    finalHistory.Sha256Checksum);
+            }
+
+            Assert.True(File.Exists(packagePath));
+
+            Assert.False(File.Exists(plaintextPath));
+
+            var finalRecord =
+                Assert.Single(journal.Inspect());
+
+            Assert.Equal(
+                SqlBackupJournalState.Finalized,
+                finalRecord.State);
+
+            gate.RequireSafeToStart();
+
+
+            await using (var repeatContext =
+                CreateCatalogContext())
+            {
+                var repeatCatalog = new BackupCatalogService(
+                    new BackupHistoryRepository(repeatContext),
+                    repeatContext);
+
+                var repeatFinalizer =
+                    new SqlBackupPackageFinalizer(
+                        journal,
+                        terminationGuard,
+                        repeatCatalog,
+                        storage,
+                        encryption,
+                        integrity,
+                        paths,
+                        options);
+
+                await Assert.ThrowsAsync<InvalidOperationException>(
+                    () => repeatFinalizer.ReconcileFinalizedAsync(
+                        result.BackupHistoryId));
+            }
+
+            Assert.True(File.Exists(packagePath));
+            Assert.False(File.Exists(plaintextPath));
+
+            var unchangedRecord =
+                Assert.Single(journal.Inspect());
+
+            Assert.Equal(
+                SqlBackupJournalState.Finalized,
+                unchangedRecord.State);
+
+        }
+
     }
 }

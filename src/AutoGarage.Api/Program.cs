@@ -1,3 +1,4 @@
+using AutoGarage.Application.Features.Backups;
 using AutoGarage.Application.Features.Customers;
 using AutoGarage.Application.Features.Dashboard;
 using AutoGarage.Application.Features.ExpenseCategories;
@@ -150,24 +151,18 @@ builder.Services.AddSingleton(
 
 builder.Services.AddSingleton<SqlBackupPathValidator>();
 builder.Services.AddSingleton<SqlBackupConnectionFactory>();
-
-builder.Services.AddScoped<
-    ISqlServerBackupService,
-    SqlServerBackupService>();
-
-builder.Services.AddSingleton<
-    IBackupStorageService,
-    BackupStorageService>();
-
+builder.Services.AddScoped<ISqlServerBackupService, SqlServerBackupService>();
+builder.Services.AddSingleton<IBackupStorageService, BackupStorageService>();
 builder.Services.AddSingleton<BackupKeyProtectionService>();
 builder.Services.AddSingleton<BackupRecoveryKeyService>();
 builder.Services.AddSingleton<IBackupEncryptionService, BackupEncryptionService>();
 builder.Services.AddSingleton<BackupFileIntegrityService>();
 builder.Services.AddScoped<IBackupHistoryRepository, BackupHistoryRepository>();
+builder.Services.AddScoped<IBackupRetentionPreviewService, BackupRetentionPreviewService>();
 builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
 builder.Services.AddScoped<IBackupCatalogService, BackupCatalogService>();
-builder.Services.AddScoped<IBackupHistoryRepository, BackupHistoryRepository>();
 builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
+builder.Services.AddScoped<IBackupSettingsService, BackupSettingsService>();
 builder.Services.AddStagedBackupWorkflow();
 
 var jwtKey = builder.Configuration["Jwt:Key"]

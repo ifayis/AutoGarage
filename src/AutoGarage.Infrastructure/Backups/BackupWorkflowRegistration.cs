@@ -1,6 +1,7 @@
 ﻿
 using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Enums;
+using AutoGarage.Infrastructure.Backups.Retention;
 using AutoGarage.Infrastructure.Backups.Security;
 using AutoGarage.Infrastructure.Backups.SqlServer;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +17,25 @@ public static class BackupWorkflowRegistration
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddScoped<BackupPackageCreationService>();
+        services.AddScoped<BackupRetentionSafetyInspector>();
+
+        services.AddScoped<BackupRetentionJournal>(sp =>
+        {
+            var options = sp.GetRequiredService<
+                Options.BackupStorageOptions>();
+
+            var directory = Path.Combine(
+                options.CatalogDirectory,
+                "Retention");
+
+            return new BackupRetentionJournal(directory);
+        });
+
+
+        services.AddScoped<BackupRetentionExecutor>();
+        services.AddScoped<BackupRetentionRecoveryInspector>();
+        services.AddScoped<BackupRetentionCatalogReader>();
+        services.AddScoped<BackupRetentionRecoveryInspector>();
 
         services.AddScoped<SqlBackupRecoveryJournal>(sp =>
         {
@@ -131,8 +151,6 @@ public static class BackupWorkflowRegistration
 
         using var scope = services.CreateScope();
 
-        // Resolving the journal also invokes the existing
-        // production path validation and recovery gate.
         var journal = scope.ServiceProvider
             .GetRequiredService<SqlBackupRecoveryJournal>();
 
@@ -141,7 +159,6 @@ public static class BackupWorkflowRegistration
 
         var records = journal.Inspect();
 
-        // Reject unresolved journal states.
         if (records.Any(x =>
             x.State is SqlBackupJournalState.Pending
                 or SqlBackupJournalState.Completed
@@ -152,7 +169,6 @@ public static class BackupWorkflowRegistration
                 "Unresolved SQL backup journal state detected.");
         }
 
-        // Verify the EF Core backup catalog.
         var histories = await catalog.GetAllAsync(
             cancellationToken);
 
@@ -169,7 +185,6 @@ public static class BackupWorkflowRegistration
                     pending.Select(x => x.BackupHistoryId)));
         }
 
-        // Ensure finalized journals agree with EF Core.
         foreach (var record in records.Where(x =>
             x.State == SqlBackupJournalState.Finalized))
         {

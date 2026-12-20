@@ -56,12 +56,12 @@ public sealed class BackupSettingsRepository : IBackupSettingsRepository
 
             updateAction(settings);
 
-            // Mandatory protection cannot be disabled by an update callback.
             settings.BackupSettingsId = BackupSettings.DefaultId;
             settings.IsEncryptionRequired = true;
             settings.VerifyAfterBackup = true;
             settings.CreatePreRestoreBackup = true;
             settings.TimeZone = "Asia/Muscat";
+            ValidateRetentionSettings(settings);
             settings.UpdatedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync(cancellationToken);
@@ -69,4 +69,25 @@ public sealed class BackupSettingsRepository : IBackupSettingsRepository
             return settings;
         });
     }
+
+    private static void ValidateRetentionSettings(
+        BackupSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        if (settings.DailyRetentionDays <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(settings.DailyRetentionDays),
+                "Daily backup retention must be greater than zero.");
+        }
+
+        if (settings.MonthlyRetentionMonths <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(settings.MonthlyRetentionMonths),
+                "Monthly backup retention must be greater than zero.");
+        }
+    }
+
 }

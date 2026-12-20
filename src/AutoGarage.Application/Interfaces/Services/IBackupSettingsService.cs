@@ -1,11 +1,15 @@
+
 using AutoGarage.Application.Features.Backups;
 using AutoGarage.Domain.Entities;
-using AutoGarage.Domain.Enums;
 
 namespace AutoGarage.Application.Interfaces.Services;
 
 public interface IBackupSettingsService
 {
-    Task<BackupSettingsResponse> GetAsync(CancellationToken cancellationToken = default);
-    Task<BackupSettingsResponse> UpdateAsync(BackupSettingsRequest request, CancellationToken cancellationToken = default);
+    Task<BackupSettings?> GetAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<BackupSettings> UpdateRetentionAsync(
+        UpdateBackupRetentionRequest request,
+        CancellationToken cancellationToken = default);
 }

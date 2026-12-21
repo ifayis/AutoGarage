@@ -89,7 +89,6 @@ internal sealed class SqlBackupWindowsFileIdentityReader
                 "Reparse-point backup files are prohibited.");
         }
 
-        // Hard links make pathname-based ownership ambiguous.
         if (information.NumberOfLinks != 1)
         {
             throw new InvalidDataException(
@@ -99,6 +98,7 @@ internal sealed class SqlBackupWindowsFileIdentityReader
         var fileIndex =
             ((ulong)information.FileIndexHigh << 32) |
             information.FileIndexLow;
+
 
         var size =
             ((ulong)information.FileSizeHigh << 32) |

@@ -15,12 +15,18 @@ internal sealed class BackupRetentionExecutor
     private readonly BackupRetentionSafetyInspector _inspector;
     private readonly BackupRetentionJournal _journal;
     private readonly BackupRetentionRecoveryInspector _recoveryInspector;
+    private readonly BackupRetentionQuarantinePaths _quarantinePaths;
+    private readonly BackupRetentionMovePreflight _movePreflight;
+    private readonly BackupRetentionHandleBoundMove _handleBoundMove;
 
 
     internal BackupRetentionExecutor(
         BackupRetentionSafetyInspector inspector,
         BackupRetentionJournal journal,
-        BackupRetentionRecoveryInspector recoveryInspector)
+        BackupRetentionRecoveryInspector recoveryInspector,
+        BackupRetentionQuarantinePaths quarantinePaths,
+        BackupRetentionMovePreflight movePreflight,
+        BackupRetentionHandleBoundMove handleBoundMove)
     {
         _inspector = inspector
             ?? throw new ArgumentNullException(nameof(inspector));
@@ -30,6 +36,15 @@ internal sealed class BackupRetentionExecutor
 
         _recoveryInspector = recoveryInspector
             ?? throw new ArgumentNullException(nameof(recoveryInspector));
+
+        _quarantinePaths = quarantinePaths
+            ?? throw new ArgumentNullException(nameof(quarantinePaths));
+
+        _movePreflight = movePreflight
+            ?? throw new ArgumentNullException(nameof(movePreflight));
+
+        _handleBoundMove = handleBoundMove
+            ?? throw new ArgumentNullException(nameof(handleBoundMove));
     }
 
     public async Task<BackupRetentionExecutionResult>
@@ -70,9 +85,11 @@ internal sealed class BackupRetentionExecutor
                         "Manual recovery verification is required.");
             }
 
+
             if (!assessment.CatalogRecordExists ||
                 !assessment.CatalogMarkedDeleted ||
-                assessment.PackageExists)
+                assessment.PackageExists ||
+                assessment.QuarantinePackageExists)
             {
                 return new BackupRetentionExecutionResult(
                     backupId,
@@ -82,6 +99,31 @@ internal sealed class BackupRetentionExecutor
                         "A completed retention journal does not " +
                         "match the catalog or primary package state.");
             }
+        }
+
+
+        var quarantinePath =
+            _quarantinePaths.GetQuarantinePath(backupId);
+
+        var quarantineDirectory =
+            Path.GetDirectoryName(quarantinePath)
+            ?? throw new InvalidOperationException(
+                "Invalid retention quarantine directory.");
+
+        var quarantineEntries = Directory.GetFileSystemEntries(
+            quarantineDirectory,
+            "*",
+            SearchOption.TopDirectoryOnly);
+
+        if (quarantineEntries.Length != 0)
+        {
+            return new BackupRetentionExecutionResult(
+                backupId,
+                Eligible: false,
+                Executed: false,
+                Message:
+                    "Retention quarantine is not empty. " +
+                    "Existing entries require recovery inspection.");
         }
 
         var inspection = await _inspector.InspectUnderLockAsync(
@@ -105,4 +147,88 @@ internal sealed class BackupRetentionExecutor
                 "Retention inspection passed. " +
                 "Dry-run only. No package or journal was modified.");
     }
+
+
+    internal async Task<BackupRetentionExecutionResult>
+        ExecuteQuarantineAsync(
+            Guid backupId,
+            CancellationToken cancellationToken = default)
+    {
+        if (backupId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Backup ID cannot be empty.",
+                nameof(backupId));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var operationLock =
+            await SqlBackupCrossProcessLock.AcquireAsync(
+                cancellationToken);
+
+        if (_journal.Inspect().Count != 0)
+        {
+            return new BackupRetentionExecutionResult(
+                backupId,
+                Eligible: false,
+                Executed: false,
+                Message: "Existing retention journal requires review.");
+        }
+
+        var quarantinePath =
+            _quarantinePaths.GetQuarantinePath(backupId);
+
+        var quarantineDirectory =
+            Path.GetDirectoryName(quarantinePath)
+            ?? throw new InvalidOperationException(
+                "Invalid retention quarantine directory.");
+
+        if (Directory.EnumerateFileSystemEntries(
+                quarantineDirectory).Any())
+        {
+            return new BackupRetentionExecutionResult(
+                backupId,
+                Eligible: false,
+                Executed: false,
+                Message: "Retention quarantine is not empty.");
+        }
+
+        var inspection =
+            await _inspector.InspectUnderLockAsync(
+                backupId,
+                cancellationToken);
+
+        if (!inspection.Passed)
+        {
+            return new BackupRetentionExecutionResult(
+                backupId,
+                Eligible: false,
+                Executed: false,
+                Message: inspection.Reason);
+        }
+
+        var expectedIdentity =
+            _movePreflight.Verify(backupId);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var operation = _journal.Prepare(backupId);
+
+        _journal.MarkDeleting(operation.OperationId);
+
+        _handleBoundMove.MoveVerified(
+            backupId,
+            expectedIdentity);
+
+        return new BackupRetentionExecutionResult(
+            backupId,
+            Eligible: true,
+            Executed: true,
+            Message:
+                "Package moved into quarantine. " +
+                "Retention operation remains in Deleting state " +
+                "until explicit recovery reconciliation.");
+    }
+
 }

@@ -18,6 +18,8 @@ public static class BackupWorkflowRegistration
 
         services.AddScoped<BackupPackageCreationService>();
         services.AddScoped<BackupRetentionSafetyInspector>();
+        services.AddScoped<BackupRetentionMovePreflight>();
+        services.AddScoped<BackupRetentionHandleBoundMove>();
 
         services.AddScoped<BackupRetentionJournal>(sp =>
         {
@@ -31,11 +33,12 @@ public static class BackupWorkflowRegistration
             return new BackupRetentionJournal(directory);
         });
 
-
         services.AddScoped<BackupRetentionExecutor>();
         services.AddScoped<BackupRetentionRecoveryInspector>();
         services.AddScoped<BackupRetentionCatalogReader>();
-        services.AddScoped<BackupRetentionRecoveryInspector>();
+        services.AddScoped<BackupRetentionQuarantinePaths>();
+        services.AddScoped<BackupRetentionSafetyInspector>();
+        services.AddScoped<BackupRetentionRollbackCoordinator>();
 
         services.AddScoped<SqlBackupRecoveryJournal>(sp =>
         {

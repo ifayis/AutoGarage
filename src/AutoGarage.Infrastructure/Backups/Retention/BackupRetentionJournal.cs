@@ -15,6 +15,8 @@ internal sealed class BackupRetentionJournal
     private const string PreparedExtension = ".prepared";
     private const string DeletingExtension = ".deleting";
     private const string CompletedExtension = ".completed";
+    private const string RolledBackExtension = ".rolledback";
+    private const string RollingBackExtension = ".rollingback";
 
     private readonly string _directory;
 
@@ -61,6 +63,8 @@ internal sealed class BackupRetentionJournal
                 PreparedExtension => "Prepared",
                 DeletingExtension => "Deleting",
                 CompletedExtension => "Completed",
+                RolledBackExtension => "RolledBack",
+                RollingBackExtension => "RollingBack",
                 _ => throw new InvalidDataException(
                     "Unknown retention journal entry: " + filename)
             };
@@ -150,6 +154,36 @@ internal sealed class BackupRetentionJournal
             overwrite: false);
     }
 
+    internal void MarkRolledBack(Guid operationId)
+    {
+        if (operationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Operation ID cannot be empty.",
+                nameof(operationId));
+        }
+
+        var matching = Inspect()
+            .Where(x => x.OperationId == operationId)
+            .ToArray();
+
+        if (matching.Length != 1 ||
+            matching[0].State != "RollingBack")
+        {
+            throw new InvalidOperationException(
+                "Only a uniquely deleting retention operation " +
+                "can be marked as rolled back.");
+        }
+
+        File.Move(
+            Path.Combine(
+                _directory,
+                $"{operationId:N}{RollingBackExtension}"),
+            Path.Combine(
+                _directory,
+                $"{operationId:N}{RolledBackExtension}"),
+            overwrite: false);
+    }
 
     public void MarkCompleted(Guid operationId)
     {
@@ -181,6 +215,39 @@ internal sealed class BackupRetentionJournal
                 $"{operationId:N}{CompletedExtension}"),
             overwrite: false);
     }
+
+
+    internal void MarkRollingBack(Guid operationId)
+    {
+        if (operationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Operation ID cannot be empty.",
+                nameof(operationId));
+        }
+
+        var matches = Inspect()
+            .Where(x => x.OperationId == operationId)
+            .ToArray();
+
+        if (matches.Length != 1 ||
+            matches[0].State != "Deleting")
+        {
+            throw new InvalidOperationException(
+                "Only a uniquely Deleting retention operation " +
+                "can transition to RollingBack.");
+        }
+
+        File.Move(
+            Path.Combine(
+                _directory,
+                $"{operationId:N}{DeletingExtension}"),
+            Path.Combine(
+                _directory,
+                $"{operationId:N}{RollingBackExtension}"),
+            overwrite: false);
+    }
+
 
     public BackupRetentionJournalRecord Prepare(Guid backupId)
     {

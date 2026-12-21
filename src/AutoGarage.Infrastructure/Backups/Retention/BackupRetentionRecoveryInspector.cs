@@ -4,6 +4,7 @@ using AutoGarage.Infrastructure.Backups.SqlServer;
 
 namespace AutoGarage.Infrastructure.Backups.Retention;
 
+
 internal sealed record BackupRetentionRecoveryAssessment(
     Guid OperationId,
     Guid BackupHistoryId,
@@ -11,6 +12,7 @@ internal sealed record BackupRetentionRecoveryAssessment(
     bool CatalogRecordExists,
     bool CatalogMarkedDeleted,
     bool PackageExists,
+    bool QuarantinePackageExists,
     bool RequiresManualReview,
     string Message);
 
@@ -19,11 +21,14 @@ internal sealed class BackupRetentionRecoveryInspector
     private readonly BackupRetentionJournal _journal;
     private readonly BackupRetentionCatalogReader _catalog;
     private readonly IBackupStorageService _storage;
+    private readonly BackupRetentionQuarantinePaths _quarantinePaths;
+
 
     public BackupRetentionRecoveryInspector(
         BackupRetentionJournal journal,
         BackupRetentionCatalogReader catalog,
-        IBackupStorageService storage)
+        IBackupStorageService storage,
+        BackupRetentionQuarantinePaths quarantinePaths)
     {
         _journal = journal
             ?? throw new ArgumentNullException(nameof(journal));
@@ -33,6 +38,9 @@ internal sealed class BackupRetentionRecoveryInspector
 
         _storage = storage
             ?? throw new ArgumentNullException(nameof(storage));
+
+        _quarantinePaths = quarantinePaths
+            ?? throw new ArgumentNullException(nameof(quarantinePaths));
     }
 
 
@@ -88,6 +96,36 @@ internal sealed class BackupRetentionRecoveryInspector
                     "Backup storage directory is missing.");
             }
 
+            var quarantinePath =
+                _quarantinePaths.GetQuarantinePath(
+                    record.BackupHistoryId);
+
+            bool quarantinePackageExists;
+
+            try
+            {
+                var attributes = File.GetAttributes(quarantinePath);
+
+                if ((attributes & FileAttributes.ReparsePoint) != 0 ||
+                    (attributes & FileAttributes.Directory) != 0)
+                {
+                    throw new InvalidDataException(
+                        "Unsafe retention quarantine entry detected.");
+                }
+
+                using var file = new FileStream(
+                    quarantinePath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read);
+
+                quarantinePackageExists = true;
+            }
+            catch (FileNotFoundException)
+            {
+                quarantinePackageExists = false;
+            }
+
             var message = record.State switch
             {
                 "Prepared" =>
@@ -102,19 +140,35 @@ internal sealed class BackupRetentionRecoveryInspector
                     "Journal reports completion. " +
                     "Catalog and package state require verification.",
 
+                "RolledBack" =>
+                    "Journal reports rollback. " +
+                    "Primary package and catalog require verification.",
+
+                "RollingBack" =>
+                    "Rollback was initiated. Package locations " +
+                    "and catalog require recovery verification.",
+               
                 _ => throw new InvalidDataException(
                     "Unknown retention recovery state.")
             };
 
-            results.Add(new BackupRetentionRecoveryAssessment(
+            var assessment = new BackupRetentionRecoveryAssessment(
                 record.OperationId,
                 record.BackupHistoryId,
                 record.State,
                 history is not null,
                 history?.IsDeleted == true,
                 packageExists,
+                quarantinePackageExists,
                 RequiresManualReview: true,
-                message));
+                message);
+
+            var classification = ClassifyRecoveryState(assessment);
+
+            results.Add(assessment with
+            {
+                Message = message + " Classification: " + classification
+            });
         }
 
         return results;
@@ -141,7 +195,9 @@ internal sealed class BackupRetentionRecoveryInspector
                 return false;
             }
 
-            if (assessment.PackageExists)
+
+            if (assessment.PackageExists ||
+                assessment.QuarantinePackageExists)
             {
                 return false;
             }
@@ -150,4 +206,68 @@ internal sealed class BackupRetentionRecoveryInspector
         return true;
     }
 
+    internal static string ClassifyRecoveryState(
+        BackupRetentionRecoveryAssessment assessment)
+    {
+        ArgumentNullException.ThrowIfNull(assessment);
+
+        if (!assessment.CatalogRecordExists)
+        {
+            return "MissingCatalogRecord";
+        }
+
+        if (assessment.PackageExists &&
+            assessment.QuarantinePackageExists)
+        {
+            return "DuplicatePackageLocations";
+        }
+
+        return assessment.JournalState switch
+        {
+            "Prepared"
+                when assessment.PackageExists &&
+                     !assessment.QuarantinePackageExists &&
+                     !assessment.CatalogMarkedDeleted
+                => "PreparedSourcePresent",
+
+            "Deleting"
+                when assessment.PackageExists &&
+                     !assessment.QuarantinePackageExists &&
+                     !assessment.CatalogMarkedDeleted
+                => "DeletingSourcePresent",
+
+            "Deleting"
+                when !assessment.PackageExists &&
+                     assessment.QuarantinePackageExists &&
+                     !assessment.CatalogMarkedDeleted
+                => "DeletingQuarantinePresent",
+
+            "Completed"
+                when !assessment.PackageExists &&
+                     !assessment.QuarantinePackageExists &&
+                     assessment.CatalogMarkedDeleted
+                => "CompletedConsistent",
+
+            "RolledBack"
+                when assessment.PackageExists &&
+                     !assessment.QuarantinePackageExists &&
+                     !assessment.CatalogMarkedDeleted
+                => "RolledBackConsistent",
+
+
+            "RollingBack"
+                when !assessment.PackageExists &&
+                     assessment.QuarantinePackageExists &&
+                     !assessment.CatalogMarkedDeleted
+                => "RollingBackQuarantinePresent",
+
+            "RollingBack"
+                when assessment.PackageExists &&
+                     !assessment.QuarantinePackageExists &&
+                     !assessment.CatalogMarkedDeleted
+                => "RollingBackSourcePresent",
+
+            _ => "ManualInvestigationRequired"
+        };
+    }
 }

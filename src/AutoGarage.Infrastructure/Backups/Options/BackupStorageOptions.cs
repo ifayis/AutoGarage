@@ -26,6 +26,12 @@ public sealed class BackupStorageOptions
     public string CatalogDirectory =>
         Path.Combine(RootDirectory, "Catalog");
 
+    public string RetentionQuarantineDirectory =>
+    Path.Combine(
+        RootDirectory,
+        "Quarantine",
+        "Retention");
+
     public const string PackageExtension = ".agbackup";
 
     public const int BufferSize = 1024 * 1024;

@@ -159,11 +159,11 @@ builder.Services.AddSingleton<IBackupEncryptionService, BackupEncryptionService>
 builder.Services.AddSingleton<BackupFileIntegrityService>();
 builder.Services.AddScoped<IBackupHistoryRepository, BackupHistoryRepository>();
 builder.Services.AddScoped<IBackupRetentionPreviewService, BackupRetentionPreviewService>();
-builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
 builder.Services.AddScoped<IBackupCatalogService, BackupCatalogService>();
 builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
 builder.Services.AddScoped<IBackupSettingsService, BackupSettingsService>();
 builder.Services.AddStagedBackupWorkflow();
+
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(

@@ -6,11 +6,6 @@ using Microsoft.Win32.SafeHandles;
 
 namespace AutoGarage.Infrastructure.Backups.SqlServer;
 
-/// <summary>
-/// Low-level, Windows-only, identity-bound deletion.
-/// The caller MUST hold the cross-process backup mutex, verify the
-/// encrypted package, and independently confirm SQL termination.
-/// </summary>
 internal sealed class SqlBackupHandleBoundDeletion
 {
     private const uint DeleteAccess = 0x00010000;
@@ -30,6 +25,7 @@ internal sealed class SqlBackupHandleBoundDeletion
     internal void DeleteVerified(
         string backupPath,
         SqlBackupWindowsFileIdentity expectedIdentity)
+
     {
         ArgumentNullException.ThrowIfNull(expectedIdentity);
 

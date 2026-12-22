@@ -884,7 +884,9 @@ public sealed class SaleRepository : ISaleRepository
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(
+                System.Threading.CancellationToken.None);
+
             throw;
         }
     }

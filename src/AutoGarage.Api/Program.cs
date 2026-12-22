@@ -1,3 +1,4 @@
+using AutoGarage.Api.Infrastructure;
 using AutoGarage.Application.Features.Backups;
 using AutoGarage.Application.Features.Customers;
 using AutoGarage.Application.Features.Dashboard;
@@ -17,6 +18,8 @@ using AutoGarage.Application.Interfaces.Security;
 using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Infrastructure.Backups;
 using AutoGarage.Infrastructure.Backups.Options;
+using AutoGarage.Infrastructure.Backups.Restore;
+using AutoGarage.Infrastructure.Backups.Scheduling;
 using AutoGarage.Infrastructure.Backups.Security;
 using AutoGarage.Infrastructure.Backups.SqlServer;
 using AutoGarage.Infrastructure.Backups.Storage;
@@ -137,11 +140,19 @@ builder.Services.AddScoped<IVehicleRepository, VehicleRepository>();
 builder.Services.AddScoped<IVehicleService, VehicleService>();
 
 
-builder.Services.AddSingleton(
+
+var backupStorageOptions =
     builder.Configuration
         .GetSection(BackupStorageOptions.SectionName)
         .Get<BackupStorageOptions>()
-    ?? new BackupStorageOptions());
+    ?? new BackupStorageOptions();
+
+backupStorageOptions.RootDirectory =
+    Path.TrimEndingDirectorySeparator(
+        Path.GetFullPath(
+            backupStorageOptions.RootDirectory));
+
+builder.Services.AddSingleton(backupStorageOptions);
 
 builder.Services.AddSingleton(
     builder.Configuration
@@ -162,8 +173,23 @@ builder.Services.AddScoped<IBackupRetentionPreviewService, BackupRetentionPrevie
 builder.Services.AddScoped<IBackupCatalogService, BackupCatalogService>();
 builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
 builder.Services.AddScoped<IBackupSettingsService, BackupSettingsService>();
-builder.Services.AddStagedBackupWorkflow();
+builder.Services.AddSingleton<BackupMaintenanceState>();
 
+builder.Services.AddSingleton<IBackupMaintenanceState>(
+    sp => sp.GetRequiredService<BackupMaintenanceState>());
+
+builder.Services
+    .AddOptions<BackupSchedulerOptions>()
+    .Bind(builder.Configuration.GetSection(
+        BackupSchedulerOptions.SectionName))
+    .Validate(
+        options =>
+            options.CheckIntervalSeconds >= 30 &&
+            options.CheckIntervalSeconds <= 3600,
+        "Backup scheduler interval must be between 30 and 3600 seconds.")
+    .ValidateOnStart();
+
+builder.Services.AddStagedBackupWorkflow();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(
@@ -275,7 +301,53 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.Use(async (context, next) =>
+{
+    if (!context.Request.Path.StartsWithSegments(
+        "/api", StringComparison.OrdinalIgnoreCase))
+    {
+        await next(context);
+        return;
+    }
+
+    var maintenance =
+        context.RequestServices.GetRequiredService<
+            BackupMaintenanceState>();
+
+    if (!maintenance.TryEnterRequest())
+    {
+        context.Response.StatusCode =
+            StatusCodes.Status503ServiceUnavailable;
+
+        context.Response.Headers.RetryAfter = "60";
+
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message =
+                "AutoGarage is temporarily unavailable " +
+                "for database maintenance."
+        });
+
+        return;
+    }
+
+    try
+    {
+        await next(context);
+    }
+    finally
+    {
+        maintenance.ExitRequest();
+    }
+});
+
 app.MapControllers();
+
+using var runtimeLock =
+    AutoGarageRuntimeLock.Acquire(backupStorageOptions);
+app.Logger.LogInformation(
+    "AutoGarage runtime ownership acquired.");
 
 app.Run();
 

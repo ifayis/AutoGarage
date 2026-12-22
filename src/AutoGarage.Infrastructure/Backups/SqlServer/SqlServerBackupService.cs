@@ -1,7 +1,8 @@
-﻿using System.Data;
-using AutoGarage.Application.Interfaces.Services;
+﻿using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Infrastructure.Backups.Options;
+using AutoGarage.Infrastructure.Backups.Restore;
 using Microsoft.Data.SqlClient;
+using System.Data;
 using System.Runtime.ExceptionServices;
 
 namespace AutoGarage.Infrastructure.Backups.SqlServer;
@@ -19,9 +20,21 @@ public sealed class SqlServerBackupService
     private readonly ISqlBackupTerminationGuard _terminationGuard;
     private readonly SqlBackupRecoveryJournal? _recoveryJournal;
     private readonly SqlBackupRecoveryGate? _recoveryGate;
+    private OfflineRestoreJournal? _offlineRestoreJournal;
 
 
-
+    public SqlServerBackupService(
+        SqlBackupConnectionFactory connectionFactory,
+        SqlBackupPathValidator pathValidator,
+        SqlServerBackupOptions options,
+        OfflineRestoreJournal offlineRestoreJournal)
+        : this(connectionFactory, pathValidator, options)
+    {
+        _offlineRestoreJournal =
+            offlineRestoreJournal
+            ?? throw new ArgumentNullException(
+                nameof(offlineRestoreJournal));
+    }
 
     public SqlServerBackupService(
         SqlBackupConnectionFactory connectionFactory,
@@ -505,15 +518,180 @@ public sealed class SqlServerBackupService
         return metadata;
     }
 
-    public Task RestoreAsync(
+    public async Task RestoreAsync(
         string serverBackupPath,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        throw new NotSupportedException(
-            "Database restoration is disabled until " +
-            "the restoration and maintenance workflow is implemented.");
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(
+                "SQL restoration requires Windows.");
+        }
+
+        if (!string.Equals(
+            _connectionFactory.DatabaseName,
+            "AutoGarage_BackupTests",
+            StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Database restoration is currently restricted " +
+                "to the isolated AutoGarage_BackupTests database. " +
+                "Production database restoration is disabled.");
+        }
+
+        if (!string.Equals(
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_OFFLINE_RESTORE_MODE"),
+            "1",
+            StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Database restoration is disabled in the " +
+                "running application. Use offline recovery.");
+        }
+
+        using var operationLock =
+            await _operationLock.AcquireAsync(
+                cancellationToken);
+
+        using var crossProcessLock =
+            await SqlBackupCrossProcessLock.AcquireAsync(
+                cancellationToken);
+
+        var path = _pathValidator.ValidateExisting(
+            serverBackupPath);
+
+        if (_recoveryGate is null ||
+            _offlineRestoreJournal is null)
+        {
+            throw new InvalidOperationException(
+                "Offline restore recovery protection is not configured.");
+        }
+
+        var restoreRecord = _offlineRestoreJournal.Inspect()
+            ?? throw new InvalidOperationException(
+                "Offline restore journal is missing.");
+
+        if (!string.Equals(
+            restoreRecord.TargetDatabase,
+            _connectionFactory.DatabaseName,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Restore journal target database mismatch.");
+        }
+
+        _recoveryGate.RequireSafeForRestore(
+            path,
+            _offlineRestoreJournal);
+
+        await using var connection =
+            await _connectionFactory.OpenAsync(
+                cancellationToken);
+
+        if (!string.Equals(
+            connection.Database,
+            "master",
+            StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Offline restore requires a master database connection.");
+        }
+
+        await ValidateTargetDatabaseAsync(
+            connection,
+            cancellationToken);
+
+        var metadata = await ReadMetadataCoreAsync(
+            connection,
+            path,
+            cancellationToken);
+
+        ValidateMetadata(metadata);
+
+        await SqlRestoreFileLayoutGuard.ValidateAsync(
+            connection,
+            path,
+            _connectionFactory.DatabaseName,
+            cancellationToken);
+
+        await using (var verify = connection.CreateCommand())
+        {
+            verify.CommandTimeout = _verificationTimeout;
+
+            verify.CommandText = """
+            RESTORE VERIFYONLY
+            FROM DISK = @BackupPath
+            WITH FILE = 1, CHECKSUM, STOP_ON_ERROR;
+            """;
+
+            AddPathParameter(verify, path);
+
+            await verify.ExecuteNonQueryAsync(
+                cancellationToken);
+        }
+
+        await using (var sessions = connection.CreateCommand())
+        {
+            sessions.CommandTimeout = 30;
+
+            sessions.CommandText = """
+            SELECT COUNT_BIG(*)
+            FROM sys.dm_exec_sessions AS s
+            LEFT JOIN sys.dm_exec_requests AS r
+                ON s.session_id = r.session_id
+            WHERE s.session_id <> @@SPID
+              AND s.is_user_process = 1
+              AND (
+                  s.database_id = DB_ID(@DatabaseName)
+                  OR r.database_id = DB_ID(@DatabaseName)
+              );
+            """;
+
+            sessions.Parameters.Add(
+                "@DatabaseName",
+                SqlDbType.NVarChar,
+                128).Value = _connectionFactory.DatabaseName;
+
+            var activeSessionCount = Convert.ToInt64(
+                await sessions.ExecuteScalarAsync(
+                    cancellationToken));
+
+            if (activeSessionCount != 0)
+            {
+                throw new InvalidOperationException(
+                    "Database restoration requires exclusive access. " +
+                    "Other database sessions are still connected.");
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var databaseIdentifier = QuoteIdentifier(
+            _connectionFactory.DatabaseName);
+
+        await using var restore = connection.CreateCommand();
+
+        restore.CommandTimeout = 0;
+
+        restore.CommandText = $"""
+            RESTORE DATABASE {databaseIdentifier}
+            FROM DISK = @BackupPath
+            WITH
+                FILE = 1,
+                REPLACE,
+                RECOVERY,
+                CHECKSUM,
+                STOP_ON_ERROR,
+                STATS = 10;
+            """;
+
+        AddPathParameter(restore, path);
+
+        await restore.ExecuteNonQueryAsync(
+            CancellationToken.None);
     }
 
     private async Task ValidateTargetDatabaseAsync(

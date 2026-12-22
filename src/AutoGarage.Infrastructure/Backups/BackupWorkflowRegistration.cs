@@ -1,7 +1,9 @@
-﻿
+
 using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Enums;
+using AutoGarage.Infrastructure.Backups.Restore;
 using AutoGarage.Infrastructure.Backups.Retention;
+using AutoGarage.Infrastructure.Backups.Scheduling;
 using AutoGarage.Infrastructure.Backups.Security;
 using AutoGarage.Infrastructure.Backups.SqlServer;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,9 +39,25 @@ public static class BackupWorkflowRegistration
         services.AddScoped<BackupRetentionRecoveryInspector>();
         services.AddScoped<BackupRetentionCatalogReader>();
         services.AddScoped<BackupRetentionQuarantinePaths>();
-        services.AddScoped<BackupRetentionSafetyInspector>();
         services.AddScoped<BackupRetentionRollbackCoordinator>();
+        services.AddScoped<IBackupScheduledRunRepository, BackupScheduledRunRepository>();
+        services.AddScoped<BackupScheduledExecutionGuard>();
+        services.AddScoped<BackupScheduledExecutionCoordinator>();
+        services.AddScoped<BackupScheduledRecoveryInspector>();
+        services.AddScoped<BackupScheduledJournalVerifier>();
+        services.AddScoped<BackupScheduledRecoveryEvidenceInspector>();
+        services.AddScoped<BackupScheduledPackageVerifier>();
+        services.AddScoped<BackupScheduledFullRecoveryInspector>();
+        services.AddHostedService<BackupSchedulerHostedService>();
+        services.AddScoped<BackupCreationWorkflow>();
 
+        services.AddScoped<BackupRestorePreflightService>();
+        services.AddScoped<BackupOfflineRestorePreparationService>();
+        services.AddSingleton<OfflineRestoreJournal>();
+
+        services.AddScoped<IBackupCreationWorkflow>(
+            sp => sp.GetRequiredService<BackupCreationWorkflow>());
+        
         services.AddScoped<SqlBackupRecoveryJournal>(sp =>
         {
             var paths = sp.GetRequiredService<
@@ -75,13 +93,6 @@ public static class BackupWorkflowRegistration
                     SqlBackupPathValidator>(),
                 sp.GetRequiredService<
                     Options.BackupStorageOptions>()));
-
-
-        services.AddScoped<IBackupCreationWorkflow>(sp =>
-            new BackupCreationWorkflow(
-                sp.GetRequiredService<BackupPackageCreationService>(),
-                sp.GetRequiredService<SqlBackupPackageFinalizer>()));
-
         return services;
     }
 
@@ -231,6 +242,4 @@ public static class BackupWorkflowRegistration
             }
         }
     }
-
-
 }

@@ -32,6 +32,7 @@ public sealed class AutoGarageDbContext : DbContext
     public DbSet<StoreRoom> StoreRooms => Set<StoreRoom>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<BackupHistory> BackupHistories => Set<BackupHistory>();
+    public DbSet<BackupScheduledRun> BackupScheduledRuns => Set<BackupScheduledRun>();
     public DbSet<CompanySettings> CompanySettings => Set<CompanySettings>();
     public DbSet<InvoiceSettings> InvoiceSettings => Set<InvoiceSettings>();
     public DbSet<NumberSequence> NumberSequences => Set<NumberSequence>();
@@ -60,6 +61,8 @@ public sealed class AutoGarageDbContext : DbContext
         modelBuilder.ApplyConfiguration(
             new BackupSettingsConfiguration());
 
+        modelBuilder.ApplyConfiguration(
+            new BackupScheduledRunConfiguration());
 
         // Vehicle Management
 

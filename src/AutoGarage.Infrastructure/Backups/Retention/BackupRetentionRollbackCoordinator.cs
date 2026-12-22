@@ -19,7 +19,7 @@ internal sealed class BackupRetentionRollbackCoordinator
     private readonly SqlBackupWindowsFileIdentityReader
         _identityReader = new();
 
-    internal BackupRetentionRollbackCoordinator(
+    public BackupRetentionRollbackCoordinator(
         BackupRetentionJournal journal,
         BackupRetentionRecoveryInspector recovery,
         BackupRetentionCatalogReader catalog,

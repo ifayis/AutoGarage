@@ -20,7 +20,7 @@ internal sealed class BackupRetentionHandleBoundMove
     private readonly SqlBackupWindowsFileIdentityReader
         _identityReader = new();
 
-    internal BackupRetentionHandleBoundMove(
+    public BackupRetentionHandleBoundMove(
         BackupRetentionQuarantinePaths paths)
     {
         _paths = paths

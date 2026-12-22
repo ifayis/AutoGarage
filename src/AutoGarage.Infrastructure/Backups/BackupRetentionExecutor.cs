@@ -20,7 +20,7 @@ internal sealed class BackupRetentionExecutor
     private readonly BackupRetentionHandleBoundMove _handleBoundMove;
 
 
-    internal BackupRetentionExecutor(
+    public BackupRetentionExecutor(
         BackupRetentionSafetyInspector inspector,
         BackupRetentionJournal journal,
         BackupRetentionRecoveryInspector recoveryInspector,

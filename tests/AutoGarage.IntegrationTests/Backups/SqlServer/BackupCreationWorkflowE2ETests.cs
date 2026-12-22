@@ -3,6 +3,7 @@ using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Enums;
 using AutoGarage.Infrastructure.Backups;
 using AutoGarage.Infrastructure.Backups.Options;
+using AutoGarage.Infrastructure.Backups.Scheduling;
 using AutoGarage.Infrastructure.Backups.Security;
 using AutoGarage.Infrastructure.Backups.SqlServer;
 using AutoGarage.Infrastructure.Backups.Storage;
@@ -66,10 +67,19 @@ public sealed class BackupCreationWorkflowE2ETests
     {
         Assert.True(OperatingSystem.IsWindows());
 
+        var testScheduledMode =
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_TEST_SCHEDULED_WORKFLOW") == "1";
 
         var useEfCatalog =
             Environment.GetEnvironmentVariable(
                 "AUTOGARAGE_E2E_USE_EF_CATALOG") == "1";
+
+        if (testScheduledMode && !useEfCatalog)
+        {
+            throw new InvalidOperationException(
+                "Scheduled ledger integration requires the EF Core test catalog.");
+        }
 
         if (useEfCatalog &&
             Environment.GetEnvironmentVariable(
@@ -217,8 +227,8 @@ public sealed class BackupCreationWorkflowE2ETests
             RandomNumberGenerator.GetBytes(32));
 
         await keys.InitializeAsync(passphrase);
-        Assert.True(keys.IsInitialized);
 
+        Assert.True(keys.IsInitialized);
 
         var encryption = new BackupEncryptionService(keys);
         var storage = new BackupStorageService(options);
@@ -235,7 +245,6 @@ public sealed class BackupCreationWorkflowE2ETests
                 throw new InvalidOperationException(
                     "EF Core catalog test database is unavailable.");
             }
-
 
             var pendingMigrations = await catalogContext.Database
                 .GetPendingMigrationsAsync();
@@ -277,16 +286,67 @@ public sealed class BackupCreationWorkflowE2ETests
             packageCreation,
             finalizer);
 
+        BackupScheduledRunRepository? scheduledRuns = null;
+        Guid? scheduledRunId = null;
+        Guid? reservedBackupId = null;
+
+        if (testScheduledMode)
+        {
+            scheduledRuns = new BackupScheduledRunRepository(
+                catalogContext!);
+
+            var occurrenceUtc = DateTime.UtcNow.AddMinutes(-1);
+
+            var run = await scheduledRuns.CreatePendingAsync(
+                occurrenceUtc);
+
+            scheduledRunId = run.BackupScheduledRunId;
+
+            Assert.Equal("Pending", run.Status);
+
+            reservedBackupId =
+                await scheduledRuns.TryClaimWithReservationAsync(
+                    scheduledRunId.Value,
+                    DateTime.UtcNow);
+
+            Assert.True(reservedBackupId.HasValue);
+
+            var duplicateClaim =
+                await scheduledRuns.TryClaimWithReservationAsync(
+                    scheduledRunId.Value,
+                    DateTime.UtcNow);
+
+            Assert.Null(duplicateClaim);
+        }
 
         BackupOperationResponse result;
 
         try
         {
-            result = await workflow.CreateAsync(
-                new CreateBackupRequest
-                {
-                    IsProtected = true
-                });
+            var intendedBackupId =
+                testScheduledMode
+                    ? reservedBackupId!.Value
+                    : Guid.NewGuid();
+
+            result = testScheduledMode
+                ? await workflow.CreateScheduledAsync(
+                    new CreateBackupRequest
+                    {
+                        IsProtected = true
+                    },
+                    intendedBackupId)
+                : await workflow.CreateAsync(
+                    new CreateBackupRequest
+                    {
+                        IsProtected = true
+                    });
+
+            if (testScheduledMode)
+            {
+                Assert.Equal(
+                    intendedBackupId,
+                    result.BackupHistoryId);
+            }
         }
         catch (Exception ex)
         {
@@ -324,6 +384,13 @@ public sealed class BackupCreationWorkflowE2ETests
             result.BackupHistoryId);
 
         Assert.NotNull(history);
+
+        Assert.Equal(
+            testScheduledMode
+                ? BackupType.Automatic.ToString()
+                : BackupType.Manual.ToString(),
+            history.BackupType);
+
         Assert.Equal(
             BackupStatus.Completed.ToString(),
             history.Status);
@@ -334,6 +401,73 @@ public sealed class BackupCreationWorkflowE2ETests
         Assert.NotNull(history.BackupCompletedAt);
         Assert.NotNull(history.Sha256Checksum);
         Assert.True(history.FileSizeBytes > 0);
+
+
+        if (testScheduledMode)
+        {
+            Assert.NotNull(scheduledRuns);
+            Assert.True(scheduledRunId.HasValue);
+            Assert.True(reservedBackupId.HasValue);
+
+            var completed = await scheduledRuns.TryCompleteAsync(
+                scheduledRunId.Value,
+                result.BackupHistoryId,
+                DateTime.UtcNow);
+
+            Assert.True(completed);
+
+            var duplicateCompletion =
+                await scheduledRuns.TryCompleteAsync(
+                    scheduledRunId.Value,
+                    result.BackupHistoryId,
+                    DateTime.UtcNow);
+
+            Assert.False(duplicateCompletion);
+
+            await using var verificationDb =
+                CreateCatalogContext();
+
+            var persistedRun =
+                await verificationDb.BackupScheduledRuns
+                    .AsNoTracking()
+                    .SingleAsync(x =>
+                        x.BackupScheduledRunId ==
+                        scheduledRunId.Value);
+
+            Assert.Equal("Completed", persistedRun.Status);
+
+            Assert.Equal(
+                reservedBackupId.Value,
+                persistedRun.IntendedBackupHistoryId);
+
+            Assert.Equal(
+                result.BackupHistoryId,
+                persistedRun.BackupHistoryId);
+
+            Assert.NotNull(persistedRun.StartedAtUtc);
+            Assert.NotNull(persistedRun.CompletedAtUtc);
+            Assert.Null(persistedRun.FailureCode);
+
+            var persistedHistory =
+                await verificationDb.BackupHistories
+                    .AsNoTracking()
+                    .SingleAsync(x =>
+                        x.BackupHistoryId ==
+                        result.BackupHistoryId);
+
+            Assert.Equal(
+                BackupType.Automatic.ToString(),
+                persistedHistory.BackupType);
+
+            Assert.Equal(
+                BackupStatus.Completed.ToString(),
+                persistedHistory.Status);
+
+            Assert.True(persistedHistory.IsSuccessful);
+            Assert.True(persistedHistory.IsEncrypted);
+            Assert.True(persistedHistory.IsVerified);
+            Assert.True(persistedHistory.IsProtected);
+        }
 
         if (useEfCatalog)
         {
@@ -553,8 +687,6 @@ public sealed class BackupCreationWorkflowE2ETests
                 }
             }
 
-
-
             await using (var reconciliationContext =
                 CreateCatalogContext())
             {
@@ -657,6 +789,5 @@ public sealed class BackupCreationWorkflowE2ETests
                 unchangedRecord.State);
 
         }
-
     }
 }

@@ -9,6 +9,10 @@ public interface IBackupSettingsService
     Task<BackupSettings?> GetAsync(
         CancellationToken cancellationToken = default);
 
+    Task<BackupSettings> UpdateSchedulingAsync(
+        UpdateBackupSchedulingRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<BackupSettings> UpdateRetentionAsync(
         UpdateBackupRetentionRequest request,
         CancellationToken cancellationToken = default);

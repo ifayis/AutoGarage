@@ -30,7 +30,7 @@ public sealed class SaleService : ISaleService
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 1_000_000);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         if (fromDate.HasValue && toDate.HasValue &&
@@ -265,9 +265,13 @@ public sealed class SaleService : ISaleService
         if (id == Guid.Empty)
             throw new ArgumentException("Sale ID cannot be empty.");
 
-        if (request.Amount <= 0m)
+        var roundedPaymentAmount = RoundMoney(request.Amount);
+
+        if (roundedPaymentAmount <= 0m)
+        {
             throw new ArgumentException(
-                "Payment amount must be greater than zero.");
+                "Payment amount must be at least 0.001 OMR.");
+        }
 
         var method = request.PaymentMethod?.Trim();
 
@@ -285,7 +289,7 @@ public sealed class SaleService : ISaleService
             SalePaymentId = Guid.NewGuid(),
             SaleId = id,
             PaymentMethod = method,
-            Amount = RoundMoney(request.Amount),
+            Amount = roundedPaymentAmount,
             PaymentReference = string.IsNullOrWhiteSpace(request.PaymentReference)
                 ? null
                 : request.PaymentReference.Trim(),

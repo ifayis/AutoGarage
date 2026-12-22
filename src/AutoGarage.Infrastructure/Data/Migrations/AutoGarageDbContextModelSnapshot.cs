@@ -236,6 +236,69 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AutoGarage.Domain.Entities.BackupScheduledRun", b =>
+                {
+                    b.Property<Guid>("BackupScheduledRunId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BackupHistoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("IntendedBackupHistoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ScheduledAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("StartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("BackupScheduledRunId");
+
+                    b.HasIndex("BackupHistoryId")
+                        .HasDatabaseName("IX_BackupScheduledRuns_BackupHistoryId");
+
+                    b.HasIndex("IntendedBackupHistoryId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_BackupScheduledRuns_IntendedBackupHistoryId")
+                        .HasFilter("[IntendedBackupHistoryId] IS NOT NULL");
+
+                    b.HasIndex("ScheduledAtUtc")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_BackupScheduledRuns_ScheduledAtUtc");
+
+                    b.HasIndex("Status")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_BackupScheduledRuns_SingleRunning")
+                        .HasFilter("[Status] = 'Running'");
+
+                    b.ToTable("BackupScheduledRuns", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_BackupScheduledRuns_ExecutionPeriod", "[CompletedAtUtc] IS NULL OR ([StartedAtUtc] IS NOT NULL AND [CompletedAtUtc] >= [StartedAtUtc])");
+
+                            t.HasCheckConstraint("CK_BackupScheduledRuns_Status", "[Status] IN ('Pending', 'Running', 'Completed', 'Failed')");
+                        });
+                });
+
             modelBuilder.Entity("AutoGarage.Domain.Entities.BackupSettings", b =>
                 {
                     b.Property<Guid>("BackupSettingsId")
@@ -2224,6 +2287,14 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_VehicleVisits_Odometer", "[Odometer] >= 0");
                         });
+                });
+
+            modelBuilder.Entity("AutoGarage.Domain.Entities.BackupScheduledRun", b =>
+                {
+                    b.HasOne("AutoGarage.Domain.Entities.BackupHistory", null)
+                        .WithMany()
+                        .HasForeignKey("BackupHistoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("AutoGarage.Domain.Entities.Expense", b =>

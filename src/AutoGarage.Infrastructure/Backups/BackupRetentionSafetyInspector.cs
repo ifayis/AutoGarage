@@ -73,8 +73,11 @@ internal sealed class BackupRetentionSafetyInspector
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-   
-    var recovery = SqlBackupProductionRecovery.Create(_paths);
+
+        var recovery =
+            SqlBackupProductionRecovery.Create(
+                _paths,
+                _connectionFactory);
         var records = recovery.Journal.Inspect();
 
         if (records.Any(x =>

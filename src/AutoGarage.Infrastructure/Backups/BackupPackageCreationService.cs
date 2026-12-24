@@ -94,13 +94,31 @@ public sealed class BackupPackageCreationService
                 nameof(backupHistoryId));
         }
 
-        if (backupType != BackupType.Manual &&
-            backupType != BackupType.Automatic)
+        if (backupType is not (
+            BackupType.Manual or
+            BackupType.Automatic or
+            BackupType.PreRestore))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(backupType),
-                "Only Manual and Automatic backup types " +
-                "are supported by this creation workflow.");
+                "Unsupported backup creation type.");
+        }
+
+        if (backupType == BackupType.PreRestore)
+        {
+            if (!request.IsProtected)
+            {
+                throw new InvalidOperationException(
+                    "Pre-restore recovery backups must be protected.");
+            }
+
+            if (Environment.GetEnvironmentVariable(
+                    "AUTOGARAGE_OFFLINE_RESTORE_MODE") != "1")
+            {
+                throw new InvalidOperationException(
+                    "Pre-restore backup creation requires " +
+                    "offline restore mode.");
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();

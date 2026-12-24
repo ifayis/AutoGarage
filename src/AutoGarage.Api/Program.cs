@@ -38,6 +38,17 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("FrontendDev", policy =>
+    {
+        policy.WithOrigins(
+                "http://localhost:5173",
+                "http://127.0.0.1:5173")
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
 
 builder.Services.AddSwaggerGen(options =>
 {
@@ -82,6 +93,9 @@ builder.Services.AddScoped<IDbConnectionFactory, SqlConnectionFactory>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IRestoreAdminAuthorizationService, RestoreAdminAuthorizationService>();
+builder.Services.AddSingleton<RestoreAuthorizationAttemptGuard>();
+builder.Services.AddSingleton<RestoreAuthorizationStore>();
 builder.Services.AddScoped<ICategoryRepository, CategoryRepository>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<IProductRepository, ProductRepository>();
@@ -139,13 +153,20 @@ builder.Services.AddScoped<ISaleReceiptPdfService, SaleReceiptPdfService>();
 builder.Services.AddScoped<IVehicleRepository, VehicleRepository>();
 builder.Services.AddScoped<IVehicleService, VehicleService>();
 
-
-
 var backupStorageOptions =
     builder.Configuration
         .GetSection(BackupStorageOptions.SectionName)
         .Get<BackupStorageOptions>()
     ?? new BackupStorageOptions();
+
+if (string.IsNullOrWhiteSpace(
+        backupStorageOptions.RootDirectory) ||
+    !Path.IsPathFullyQualified(
+        backupStorageOptions.RootDirectory))
+{
+    throw new InvalidOperationException(
+        "Backup storage must use a fully qualified path.");
+}
 
 backupStorageOptions.RootDirectory =
     Path.TrimEndingDirectorySeparator(
@@ -170,8 +191,14 @@ builder.Services.AddSingleton<IBackupEncryptionService, BackupEncryptionService>
 builder.Services.AddSingleton<BackupFileIntegrityService>();
 builder.Services.AddScoped<IBackupHistoryRepository, BackupHistoryRepository>();
 builder.Services.AddScoped<IBackupRetentionPreviewService, BackupRetentionPreviewService>();
-builder.Services.AddScoped<IBackupCatalogService, BackupCatalogService>();
-builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
+builder.Services.AddScoped<BackupCatalogService>();
+
+builder.Services.AddScoped<IBackupCatalogService>(
+    sp => sp.GetRequiredService<BackupCatalogService>());
+
+builder.Services.AddScoped<IBackupHistoryQueryService>(
+    sp => sp.GetRequiredService<BackupCatalogService>()); builder.Services.AddScoped<IBackupSettingsRepository, BackupSettingsRepository>();
+
 builder.Services.AddScoped<IBackupSettingsService, BackupSettingsService>();
 builder.Services.AddSingleton<BackupMaintenanceState>();
 
@@ -190,6 +217,7 @@ builder.Services
     .ValidateOnStart();
 
 builder.Services.AddStagedBackupWorkflow();
+builder.Services.AddSingleton<RestoreStartupGuard>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException(
@@ -233,7 +261,12 @@ builder.Services
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    RestoreAuthorizationPolicy.Configure(
+        options,
+        builder.Configuration);
+});
 
 QuestPDF.Settings.License =
     QuestPDF.Infrastructure.LicenseType.Community;
@@ -242,7 +275,78 @@ InvoicePdfFontConfiguration.Initialize();
 
 var app = builder.Build();
 
+var startupConnectionFactory =
+    app.Services.GetRequiredService<
+        SqlBackupConnectionFactory>();
 
+RestoreConfigurationGuard.Validate(
+    backupStorageOptions,
+    startupConnectionFactory,
+    app.Environment.EnvironmentName);
+
+app.Logger.LogInformation(
+    "Backup and restore configuration validation passed.");
+
+using var runtimeLock =
+    AutoGarageRuntimeLock.Acquire(backupStorageOptions);
+
+app.Logger.LogInformation(
+    "AutoGarage runtime ownership acquired.");
+
+var restoreStartupGuard = app.Services
+    .GetRequiredService<RestoreStartupGuard>();
+
+restoreStartupGuard.RequireSafeApiStartup();
+
+app.Logger.LogInformation(
+    "Offline restore startup validation passed.");
+
+try
+{
+    var authorizationStore = app.Services
+        .GetRequiredService<RestoreAuthorizationStore>();
+
+    var cleanupResult =
+        authorizationStore.CleanupExpiredAuthorizations();
+
+    app.Logger.LogInformation(
+        "Restore authorization cleanup completed. " +
+        "Deleted: {Deleted}. Skipped: {Skipped}.",
+        cleanupResult.Deleted,
+        cleanupResult.Skipped);
+
+    if (cleanupResult.Skipped > 0)
+    {
+        app.Logger.LogWarning(
+            "Some restore authorization files require " +
+            "inspection or were unavailable. Count: {Count}.",
+            cleanupResult.Skipped);
+    }
+}
+catch (Exception ex) when (
+    ex is IOException or
+          UnauthorizedAccessException or
+          System.Security.Cryptography.CryptographicException or
+          System.ComponentModel.Win32Exception)
+{
+    app.Logger.LogWarning(
+        "Restore authorization cleanup could not complete. " +
+        "Error type: {ErrorType}.",
+        ex.GetType().Name);
+}
+
+if (Environment.GetEnvironmentVariable(
+        "AUTOGARAGE_RUN_FAILED_BACKUP_CLEANUP") == "1")
+{
+    using var scope = app.Services.CreateScope();
+    await IsolatedFailedBackupCleanup.ExecuteAsync(
+        scope.ServiceProvider);
+
+    Console.WriteLine(
+        "Isolated failed-backup cleanup completed.");
+
+    return;
+}
 
 if (app.Environment.IsDevelopment() &&
     Environment.GetEnvironmentVariable(
@@ -299,6 +403,12 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors("FrontendDev");
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -343,11 +453,5 @@ app.Use(async (context, next) =>
 });
 
 app.MapControllers();
-
-using var runtimeLock =
-    AutoGarageRuntimeLock.Acquire(backupStorageOptions);
-app.Logger.LogInformation(
-    "AutoGarage runtime ownership acquired.");
-
 app.Run();
 

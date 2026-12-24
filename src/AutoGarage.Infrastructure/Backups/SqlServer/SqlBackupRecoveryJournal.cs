@@ -492,8 +492,6 @@ internal sealed class SqlBackupRecoveryJournal
             GetPath(operationId, ".finalizing"),
             overwrite: false);
     }
-
-
     public void MarkRecovering(Guid operationId)
     {
         if (operationId == Guid.Empty)
@@ -514,6 +512,31 @@ internal sealed class SqlBackupRecoveryJournal
 
         File.Move(
             GetPath(operationId, ".pending"),
+            GetPath(operationId, ".recovering"),
+            overwrite: false);
+    }
+    public void MarkFailedCompletedAsRecovering(Guid operationId)
+    {
+        if (operationId == Guid.Empty)
+            throw new ArgumentException(
+                "Operation ID cannot be empty.",
+                nameof(operationId));
+
+        ValidateDirectory();
+
+        var matches = Inspect()
+            .Where(x => x.OperationId == operationId)
+            .ToArray();
+
+        if (matches.Length != 1 ||
+            matches[0].State != SqlBackupJournalState.Completed)
+        {
+            throw new InvalidOperationException(
+                "A unique completed backup journal is required.");
+        }
+
+        File.Move(
+            GetPath(operationId, ".completed"),
             GetPath(operationId, ".recovering"),
             overwrite: false);
     }

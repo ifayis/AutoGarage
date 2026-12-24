@@ -47,6 +47,40 @@ internal sealed class BackupRetentionExecutor
             ?? throw new ArgumentNullException(nameof(handleBoundMove));
     }
 
+    internal async Task<string?> GetRetentionBlockReasonUnderLockAsync(
+    CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var assessments =
+            await _recoveryInspector.InspectUnderLockAsync(
+                cancellationToken);
+
+        foreach (var assessment in assessments)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (assessment.JournalState != "Completed")
+            {
+                return
+                    "An unresolved retention operation exists. " +
+                    "Manual recovery verification is required.";
+            }
+
+            if (!assessment.CatalogRecordExists ||
+                !assessment.CatalogMarkedDeleted ||
+                assessment.PackageExists ||
+                assessment.QuarantinePackageExists)
+            {
+                return
+                    "A completed retention journal does not " +
+                    "match the catalog or primary package state.";
+            }
+        }
+
+        return null;
+    }
+
     public async Task<BackupRetentionExecutionResult>
         ExecuteDryRunAsync(
             Guid backupId,
@@ -65,42 +99,18 @@ internal sealed class BackupRetentionExecutor
             await SqlBackupCrossProcessLock.AcquireAsync(
                 cancellationToken);
 
-
-        var assessments =
-            await _recoveryInspector.InspectUnderLockAsync(
+        var retentionBlockReason =
+            await GetRetentionBlockReasonUnderLockAsync(
                 cancellationToken);
 
-        foreach (var assessment in assessments)
+        if (retentionBlockReason is not null)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (assessment.JournalState != "Completed")
-            {
-                return new BackupRetentionExecutionResult(
-                    backupId,
-                    Eligible: false,
-                    Executed: false,
-                    Message:
-                        "An unresolved retention operation exists. " +
-                        "Manual recovery verification is required.");
-            }
-
-
-            if (!assessment.CatalogRecordExists ||
-                !assessment.CatalogMarkedDeleted ||
-                assessment.PackageExists ||
-                assessment.QuarantinePackageExists)
-            {
-                return new BackupRetentionExecutionResult(
-                    backupId,
-                    Eligible: false,
-                    Executed: false,
-                    Message:
-                        "A completed retention journal does not " +
-                        "match the catalog or primary package state.");
-            }
+            return new BackupRetentionExecutionResult(
+                backupId,
+                Eligible: false,
+                Executed: false,
+                Message: retentionBlockReason);
         }
-
 
         var quarantinePath =
             _quarantinePaths.GetQuarantinePath(backupId);

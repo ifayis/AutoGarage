@@ -110,6 +110,21 @@ internal static class SqlBackupMetadataReader
         return result;
     }
 
+    public static Guid ReadGuid(
+    DbDataReader reader,
+    string column)
+    {
+        var value = ReadRequiredValue(reader, column);
+
+        if (value is not Guid result ||
+            result == Guid.Empty)
+        {
+            throw CreateInvalidMetadataException(column);
+        }
+
+        return result;
+    }
+
     private static object ReadRequiredValue(
         DbDataReader reader,
         string column)

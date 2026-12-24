@@ -13,47 +13,160 @@ internal sealed record SqlBackupRecoveryDependencies(
 
 internal static class SqlBackupProductionRecovery
 {
+
     internal static SqlBackupRecoveryDependencies Create(
-        SqlBackupPathValidator pathValidator)
+        SqlBackupPathValidator pathValidator,
+        SqlBackupConnectionFactory connectionFactory)
+    {
+        return CreateCore(
+            pathValidator,
+            connectionFactory,
+            isolatedRestore: false);
+    }
+
+    internal static SqlBackupRecoveryDependencies CreateForIsolatedRestore(
+        SqlBackupPathValidator pathValidator,
+        SqlBackupConnectionFactory connectionFactory)
+    {
+        return CreateCore(
+            pathValidator,
+            connectionFactory,
+            isolatedRestore: true);
+    }
+
+    private static SqlBackupRecoveryDependencies CreateCore(
+        SqlBackupPathValidator pathValidator,
+        SqlBackupConnectionFactory connectionFactory,
+        bool isolatedRestore)
     {
         ArgumentNullException.ThrowIfNull(pathValidator);
+        ArgumentNullException.ThrowIfNull(connectionFactory);
 
-        var storageRoot = Path.Combine(
-            Environment.GetFolderPath(
-                Environment.SpecialFolder.CommonApplicationData),
-            "AutoGarage",
-            "BackupStorage");
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(
+                "AutoGarage recovery requires Windows.");
+        }
 
-        var stagingDirectory = Path.Combine(
-            storageRoot,
-            "Temp",
-            "SqlStaging");
+        var productionRoot = Path.GetFullPath(
+            Path.Combine(
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.CommonApplicationData),
+                "AutoGarage",
+                "BackupStorage"));
+
+        var testRoot = Path.GetFullPath(
+            @"C:\AutoGarage-RestoreTestStorage");
+
+        var databaseName = connectionFactory.DatabaseName;
+
+        var testModeEnabled = string.Equals(
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_ISOLATED_RESTORE_TEST"),
+            "1",
+            StringComparison.Ordinal);
+
+        var environment =
+            Environment.GetEnvironmentVariable(
+                "ASPNETCORE_ENVIRONMENT")
+            ?? Environment.GetEnvironmentVariable(
+                "DOTNET_ENVIRONMENT")
+            ?? "Production";
+
+        var isRestoreTestDatabase = string.Equals(
+            databaseName,
+            "AutoGarage_RestoreTests",
+            StringComparison.Ordinal);
+
+        if (testModeEnabled && !isRestoreTestDatabase)
+        {
+            throw new InvalidOperationException(
+                "Isolated restore test mode is restricted to " +
+                "AutoGarage_RestoreTests.");
+        }
+
+        var useTestStorage =
+            testModeEnabled &&
+            isRestoreTestDatabase &&
+            string.Equals(
+                environment,
+                "Development",
+                StringComparison.Ordinal);
+
+        if (testModeEnabled && !useTestStorage)
+        {
+            throw new InvalidOperationException(
+                "Isolated restore testing requires " +
+                "the Development environment.");
+        }
+
+        var approvedRoot = useTestStorage
+            ? testRoot
+            : productionRoot;
+
+        var approvedStaging = Path.GetFullPath(
+            Path.Combine(
+                approvedRoot,
+                "Temp",
+                "SqlStaging"));
 
         var configuredBackupPath =
             pathValidator.CreateBackupPath(Guid.NewGuid());
 
         var configuredStaging = Path.GetDirectoryName(
-            Path.GetFullPath(configuredBackupPath));
+            Path.GetFullPath(configuredBackupPath))
+            ?? throw new InvalidOperationException(
+                "Configured SQL staging path is invalid.");
 
         if (!string.Equals(
                 Path.TrimEndingDirectorySeparator(
-                    configuredStaging!),
+                    configuredStaging),
                 Path.TrimEndingDirectorySeparator(
-                    Path.GetFullPath(stagingDirectory)),
+                    approvedStaging),
                 StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "The configured SQL backup staging directory " +
-                "does not match the approved production location.");
+                "Configured SQL staging directory does not " +
+                "match the approved recovery location.");
         }
 
-        return CreateForDirectories(
-            Path.Combine(storageRoot, "Catalog", "Recovery"),
-            stagingDirectory);
+        if (isolatedRestore && !useTestStorage)
+        {
+            throw new InvalidOperationException(
+                "Isolated restore initialization requires " +
+                "the approved Development test environment.");
+        }
+
+        var recoveryDirectory = Path.Combine(
+            approvedRoot,
+            "Catalog",
+            "Recovery");
+
+        return isolatedRestore
+            ? BuildDependencies(
+                recoveryDirectory,
+                approvedStaging)
+            : CreateForDirectories(
+                recoveryDirectory,
+                approvedStaging);
     }
 
     internal static SqlBackupRecoveryDependencies
         CreateForDirectories(
+            string recoveryDirectory,
+            string stagingDirectory)
+    {
+        var dependencies = BuildDependencies(
+            recoveryDirectory,
+            stagingDirectory);
+
+        dependencies.Gate.RequireSafeToStart();
+
+        return dependencies;
+    }
+
+    private static SqlBackupRecoveryDependencies
+        BuildDependencies(
             string recoveryDirectory,
             string stagingDirectory)
     {
@@ -69,8 +182,6 @@ internal static class SqlBackupProductionRecovery
         var gate = new SqlBackupRecoveryGate(
             journal,
             inspector);
-
-        gate.RequireSafeToStart();
 
         return new SqlBackupRecoveryDependencies(
             journal,
@@ -141,8 +252,6 @@ internal static class SqlBackupProductionRecovery
 
         using var scope = services.CreateScope();
 
-        // Resolving this service invokes the existing production
-        // path validation and recovery gate.
         var journal = scope.ServiceProvider
             .GetRequiredService<SqlBackupRecoveryJournal>();
 
@@ -151,8 +260,6 @@ internal static class SqlBackupProductionRecovery
 
         var records = journal.Inspect();
 
-        // Never approve a new backup while an earlier
-        // plaintext operation remains unresolved.
         if (records.Any(x =>
             x.State is SqlBackupJournalState.Pending
                 or SqlBackupJournalState.Completed
@@ -166,8 +273,6 @@ internal static class SqlBackupProductionRecovery
         var histories = await catalog.GetAllAsync(
             cancellationToken);
 
-        // Detect incomplete catalog entries even if the
-        // corresponding journal record is missing.
         var pending = histories.Where(x =>
             x.Status == BackupStatus.InProgress.ToString() ||
             x.FailureCode == "StagingFinalizationPending")
@@ -181,8 +286,6 @@ internal static class SqlBackupProductionRecovery
                     pending.Select(x => x.BackupHistoryId)));
         }
 
-        // Every finalized journal should have a matching,
-        // successfully completed catalog record.
         foreach (var record in records.Where(x =>
             x.State == SqlBackupJournalState.Finalized))
         {

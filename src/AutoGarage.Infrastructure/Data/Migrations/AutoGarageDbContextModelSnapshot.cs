@@ -291,6 +291,14 @@ namespace AutoGarage.Infrastructure.Data.Migrations
                         .HasDatabaseName("UQ_BackupScheduledRuns_SingleRunning")
                         .HasFilter("[Status] = 'Running'");
 
+                    b.HasIndex(new[] { "Status" }, "IX_BackupScheduledRuns_Status")
+                        .HasDatabaseName("IX_BackupScheduledRuns_Status");
+
+                    b.HasIndex(new[] { "Status" }, "UQ_BackupScheduledRuns_SingleRunning")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_BackupScheduledRuns_SingleRunning")
+                        .HasFilter("[Status] = 'Running'");
+
                     b.ToTable("BackupScheduledRuns", "dbo", t =>
                         {
                             t.HasCheckConstraint("CK_BackupScheduledRuns_ExecutionPeriod", "[CompletedAtUtc] IS NULL OR ([StartedAtUtc] IS NOT NULL AND [CompletedAtUtc] >= [StartedAtUtc])");

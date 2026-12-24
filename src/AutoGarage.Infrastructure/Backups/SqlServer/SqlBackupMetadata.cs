@@ -9,6 +9,8 @@ public sealed class SqlBackupMetadata
     public int BackupType { get; init; }
 
     public int Position { get; init; }
+    
+    public Guid BackupSetGuid { get; init; }
 
     public DateTime BackupStartDate { get; init; }
 

@@ -6,8 +6,10 @@ using AutoGarage.Infrastructure.Backups.Options;
 using AutoGarage.Infrastructure.Backups.Security;
 using AutoGarage.Infrastructure.Backups.SqlServer;
 using AutoGarage.Infrastructure.Backups.Storage;
+using AutoGarage.Infrastructure.Backups.Restore;
 using AutoGarage.Infrastructure.Data;
 using AutoGarage.Infrastructure.Repositories;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,14 +25,20 @@ internal static class OfflineRestoreServices
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(storageOptions);
 
-        var connectionString =
+        var configuredConnectionString =
             configuration.GetConnectionString("AutoGarageDb");
 
-        if (string.IsNullOrWhiteSpace(connectionString))
+        if (string.IsNullOrWhiteSpace(configuredConnectionString))
         {
             throw new InvalidOperationException(
                 "AutoGarageDb connection string is missing.");
         }
+
+        var connectionString = new SqlConnectionStringBuilder(
+            configuredConnectionString)
+        {
+            Pooling = false
+        }.ConnectionString;
 
         var sqlOptions = configuration
             .GetSection(SqlServerBackupOptions.SectionName)
@@ -55,12 +63,17 @@ internal static class OfflineRestoreServices
             IBackupHistoryRepository,
             BackupHistoryRepository>();
 
-        services.AddScoped<
-            IBackupCatalogService,
-            BackupCatalogService>();
+        services.AddScoped<BackupCatalogService>();
+
+        services.AddScoped<IBackupCatalogService>(
+            sp => sp.GetRequiredService<BackupCatalogService>());
+
+        services.AddScoped<IBackupHistoryQueryService>(
+            sp => sp.GetRequiredService<BackupCatalogService>());
 
         services.AddSingleton<SqlBackupPathValidator>();
         services.AddSingleton<SqlBackupConnectionFactory>();
+        services.AddSingleton<RestoreAuthorizationStore>();
 
         services.AddScoped<
             ISqlServerBackupService,

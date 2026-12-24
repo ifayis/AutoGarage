@@ -9,6 +9,7 @@ public sealed class SqlBackupConnectionFactory
     private readonly string _connectionString;
 
     public string DatabaseName { get; }
+    public string ExpectedServerName { get; }
 
     public SqlBackupConnectionFactory(
         IConfiguration configuration,
@@ -36,6 +37,8 @@ public sealed class SqlBackupConnectionFactory
         ValidateDatabaseName(DatabaseName);
 
         ValidateLocalServer(builder.DataSource);
+
+        ExpectedServerName = ResolveExpectedServerName(builder.DataSource);
 
         if (!string.IsNullOrWhiteSpace(builder.AttachDBFilename))
         {
@@ -91,6 +94,94 @@ public sealed class SqlBackupConnectionFactory
 
             throw;
         }
+    }
+
+    private static string ResolveExpectedServerName(
+    string dataSource)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataSource);
+
+        var server = dataSource.Trim();
+
+        var separator = server.IndexOf('\\');
+
+        if (separator < 0)
+        {
+            return Environment.MachineName;
+        }
+
+        var instance = server[(separator + 1)..];
+
+        if (string.IsNullOrWhiteSpace(instance) ||
+            instance.Contains('\\') ||
+            instance.Contains(',') ||
+            instance.Contains(';') ||
+            instance != instance.Trim())
+        {
+            throw new InvalidOperationException(
+                "Invalid local SQL Server instance name.");
+        }
+
+        return $"{Environment.MachineName}\\{instance}";
+    }
+
+    public async Task<string> VerifyServerIdentityAsync(
+        SqlConnection connection,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (connection.State != System.Data.ConnectionState.Open)
+        {
+            throw new InvalidOperationException(
+                "SQL Server identity verification requires " +
+                "an open connection.");
+        }
+
+        await using var command = connection.CreateCommand();
+
+        command.CommandTimeout = 30;
+
+        command.CommandText = """
+        SELECT CONVERT(
+            nvarchar(128),
+            SERVERPROPERTY('ServerName'));
+        """;
+
+        var result = await command.ExecuteScalarAsync(
+            cancellationToken);
+
+        if (result is not string actualServerName ||
+            string.IsNullOrWhiteSpace(actualServerName))
+        {
+            throw new InvalidOperationException(
+                "SQL Server instance identity is unavailable.");
+        }
+
+        if (!string.Equals(
+                actualServerName,
+                ExpectedServerName,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Connected SQL Server instance does not " +
+                "match the configured local instance.");
+        }
+
+        return actualServerName;
+    }
+
+    public async Task<string> GetVerifiedServerIdentityAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection =
+            await OpenAsync(cancellationToken);
+
+        return await VerifyServerIdentityAsync(
+            connection,
+            cancellationToken);
     }
 
     private static void ValidateDatabaseName(string databaseName)

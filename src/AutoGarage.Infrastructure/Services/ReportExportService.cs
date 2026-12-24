@@ -1306,18 +1306,21 @@ public sealed class ReportExportService
         }
     }
 
-    private static string GetDecimalFormat(
-        string propertyName)
+
+    private static string GetDecimalFormat(string propertyName)
     {
-        var normalized =
-            propertyName.Replace(" ", string.Empty);
+        var normalized = propertyName.Replace(" ", string.Empty);
 
         if (normalized.Contains(
-                "Margin",
-                StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains(
-                "VATRate",
-                StringComparison.OrdinalIgnoreCase) ||
+            "VATRate",
+            StringComparison.OrdinalIgnoreCase))
+        {
+            return "0.0000";
+        }
+
+        if (normalized.Contains(
+            "Margin",
+            StringComparison.OrdinalIgnoreCase) ||
             normalized.Contains(
                 "Percentage",
                 StringComparison.OrdinalIgnoreCase))
@@ -1486,9 +1489,6 @@ public sealed class ReportExportService
                 text = "'" + text;
             }
         }
-
-        // Escape embedded quotes and preserve
-        // commas and multiline text.
 
         text = text.Replace("\"", "\"\"");
 

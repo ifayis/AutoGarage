@@ -6,6 +6,7 @@ using AutoGarage.Infrastructure.Backups.Options;
 using AutoGarage.Infrastructure.Backups.Restore;
 using AutoGarage.Infrastructure.Backups.SqlServer;
 using System.Security.Cryptography;
+using static AutoGarage.Infrastructure.Backups.BackupCreationWorkflow;
 
 namespace AutoGarage.Infrastructure.Backups;
 
@@ -20,6 +21,11 @@ public sealed class BackupOfflineRestorePreparationService
     private readonly OfflineRestoreJournal _journal;
     private readonly IBackupCreationWorkflow _backupCreation;
     private readonly IBackupCatalogService _catalog;
+    private readonly RestoreAuthorizationStore _authorizationStore;
+    private readonly PostRestoreVerificationService _postRestoreVerification;
+    private readonly SqlBackupHandleBoundDeletion _stagingDeletion;
+    private readonly SqlStagingRecoveryInspector _stagingInspector;
+    private readonly SqlBackupWindowsFileIdentityReader _identityReader = new();
 
     public BackupOfflineRestorePreparationService(
         BackupRestorePreflightService preflight,
@@ -30,7 +36,10 @@ public sealed class BackupOfflineRestorePreparationService
         SqlBackupConnectionFactory connectionFactory,
         OfflineRestoreJournal journal,
         IBackupCreationWorkflow backupCreation,
-        IBackupCatalogService catalog)
+        IBackupCatalogService catalog,
+        RestoreAuthorizationStore authorizationStore,
+        PostRestoreVerificationService postRestoreVerification,
+        BackupStorageOptions storageOptions)
     {
         _preflight = preflight;
         _storage = storage;
@@ -43,44 +52,133 @@ public sealed class BackupOfflineRestorePreparationService
             ?? throw new ArgumentNullException(nameof(backupCreation));
         _catalog = catalog
             ?? throw new ArgumentNullException(nameof(catalog));
+        _authorizationStore = authorizationStore
+            ?? throw new ArgumentNullException(nameof(authorizationStore));
+        _postRestoreVerification = postRestoreVerification
+            ?? throw new ArgumentNullException(nameof(postRestoreVerification));
+        ArgumentNullException.ThrowIfNull(storageOptions);
+        _stagingDeletion = new SqlBackupHandleBoundDeletion(
+            storageOptions.SqlStagingDirectory);
+        _stagingInspector = new SqlStagingRecoveryInspector(
+            storageOptions.SqlStagingDirectory);
     }
 
     public async Task ExecuteOfflineAsync(
         Guid backupId,
+        Guid authorizationId,
         RestoreBackupRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (backupId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "A valid backup ID is required.",
+                nameof(backupId));
+        }
+
+        if (authorizationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "A valid restore authorization ID is required.",
+                nameof(authorizationId));
+        }
+
+        if (!request.ConfirmRestore)
+        {
+            throw new InvalidOperationException(
+                "Explicit restore confirmation is required.");
+        }
+
         if (!OperatingSystem.IsWindows())
+        {
             throw new PlatformNotSupportedException(
                 "Offline restoration requires Windows.");
+        }
 
         if (Environment.GetEnvironmentVariable(
-            "AUTOGARAGE_OFFLINE_RESTORE_MODE") != "1")
+                "AUTOGARAGE_OFFLINE_RESTORE_MODE") != "1")
         {
             throw new InvalidOperationException(
                 "Offline restore mode is not enabled.");
         }
 
-        await _preflight.ValidateAsync(
-            backupId,
-            request,
-            cancellationToken);
+        var targetDatabase = _connectionFactory.DatabaseName;
+
+        if (targetDatabase is not (
+            "AutoGarage_BackupTests" or
+            "AutoGarage_RestoreTests"))
+        {
+            throw new InvalidOperationException(
+                "Production database restoration is disabled.");
+        }
+
+        if (Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_ISOLATED_RESTORE_TEST") != "1")
+        {
+            throw new InvalidOperationException(
+                "An explicitly enabled isolated restore " +
+                "test environment is required.");
+        }
+
+        if (_backupCreation is not IPreRestoreBackupCreationWorkflow)
+        {
+            throw new InvalidOperationException(
+                "The protected pre-restore backup workflow " +
+                "is unavailable.");
+        }
+
+        if (_journal.Inspect() is not null)
+        {
+            throw new InvalidOperationException(
+                "An existing restore journal requires review " +
+                "or archival before restoration.");
+        }
+
+        _stagingInspector.RequireEmptyStaging();
+
+        var verification =
+            await _preflight.ValidateForAuthorizationAsync(
+                backupId,
+                request,
+                cancellationToken);
+
+        var expectedPlaintextHash =
+            verification.PlaintextHash;
 
         cancellationToken.ThrowIfCancellationRequested();
+
+        await _authorizationStore.ConsumeAsync(
+            authorizationId,
+            backupId,
+            verification.PackageSha256,
+            cancellationToken);
 
         var operation = _journal.Begin(
             backupId,
             _connectionFactory.DatabaseName);
 
-        var plaintextPath = _paths.ValidateForCreation(
-            _paths.CreateBackupPath(backupId));
-
         var executing = false;
+
+        var failureStage = "StagingPathValidation";
 
         try
         {
+            var plaintextPath = _paths.ValidateForCreation(
+                _paths.CreateBackupPath(backupId));
+
+            failureStage = "RecoveryBackupCreation";
+
+            await CreateRecoveryBackupAsync(
+                operation.OperationId,
+                backupId,
+                cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            failureStage = "BackupDecryption";
+
             await using (var source =
                 await _storage.OpenReadAsync(
                     backupId,
@@ -95,10 +193,6 @@ public sealed class BackupOfflineRestorePreparationService
                     FileOptions.Asynchronous |
                     FileOptions.SequentialScan);
 
-                await CreateRecoveryBackupAsync(
-                    operation.OperationId,
-                    cancellationToken);
-
                 await _encryption.DecryptAsync(
                     source,
                     destination,
@@ -109,6 +203,11 @@ public sealed class BackupOfflineRestorePreparationService
                 destination.Flush(flushToDisk: true);
             }
 
+            failureStage = "StagingIntegrityVerification";
+
+            SqlBackupWindowsFileIdentity verifiedStagingIdentity;
+
+            int previousRestoreHistoryId;
 
             await using (var protectedBackup = new FileStream(
                 plaintextPath,
@@ -125,52 +224,208 @@ public sealed class BackupOfflineRestorePreparationService
                         "Decrypted SQL backup is empty.");
                 }
 
-                await _sql.VerifyAsync(
-                    plaintextPath,
-                    cancellationToken);
+                protectedBackup.Position = 0;
+
+                var stagedPlaintextHash =
+                    await SHA256.HashDataAsync(
+                        protectedBackup,
+                        cancellationToken);
+
+                if (!CryptographicOperations.FixedTimeEquals(
+                        expectedPlaintextHash,
+                        stagedPlaintextHash))
+                {
+                    throw new InvalidDataException(
+                        "Staged SQL backup integrity verification failed. " +
+                        "The staged backup does not match the " +
+                        "authenticated restore package.");
+                }
 
                 cancellationToken.ThrowIfCancellationRequested();
 
-                _journal.MarkExecuting(operation.OperationId);
+                failureStage = "StagingIdentityCapture";
+
+                verifiedStagingIdentity = _identityReader.Read(
+                    protectedBackup.SafeFileHandle);
+
+                failureStage = "SqlBackupVerification";
+
+                var selectedBackupSetGuid =
+                    await _sql.VerifyAndGetBackupSetGuidAsync(
+                        plaintextPath,
+                        cancellationToken);
+
+                if (selectedBackupSetGuid == Guid.Empty)
+                {
+                    throw new InvalidDataException(
+                        "Verified SQL backup set identity is missing.");
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                failureStage = "RestoreHistoryBaseline";
+
+                previousRestoreHistoryId =
+                    await _postRestoreVerification
+                        .CaptureRestoreHistoryIdAsync(
+                            cancellationToken);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                failureStage = "JournalExecutionTransition";
+
+                _journal.MarkExecuting(
+                    operation.OperationId,
+                    selectedBackupSetGuid);
 
                 executing = true;
+
+                failureStage = "JournalBackupIdentityVerification";
+
+                var executingRecord = _journal.Inspect()
+                    ?? throw new InvalidOperationException(
+                        "Restore journal disappeared before execution.");
+
+                if (executingRecord.OperationId != operation.OperationId ||
+                    executingRecord.BackupHistoryId != backupId ||
+                    executingRecord.State != "Executing" ||
+                    executingRecord.SelectedBackupSetGuid !=
+                        selectedBackupSetGuid ||
+                    !string.Equals(
+                        executingRecord.TargetDatabase,
+                        _connectionFactory.DatabaseName,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        "Persisted SQL backup identity verification failed. " +
+                        "Database restoration is blocked.");
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                failureStage = "RestoreCommandCheckpoint";
+
+                _journal.RecordExecutionCheckpoint(
+                    operation.OperationId,
+                    "RestoreCommandPending",
+                    previousRestoreHistoryId);
+
+                failureStage = "SqlDatabaseRestore";
 
                 await _sql.RestoreAsync(
                     plaintextPath,
                     CancellationToken.None);
+
+                failureStage = "RestoreCommandReturnCheckpoint";
+
+                _journal.RecordExecutionCheckpoint(
+                    operation.OperationId,
+                    "RestoreCommandReturned",
+                    previousRestoreHistoryId);
+
+                failureStage = "PostRestoreDatabaseVerification";
+
+                await _postRestoreVerification.VerifyAsync(
+                    previousRestoreHistoryId,
+                    selectedBackupSetGuid,
+                    CancellationToken.None);
+
+                failureStage = "DatabaseVerificationCheckpoint";
+
+                _journal.RecordExecutionCheckpoint(
+                    operation.OperationId,
+                    "DatabaseVerified",
+                    previousRestoreHistoryId);
+
+                failureStage = "RestoreStreamClosure";
             }
 
-            File.Delete(plaintextPath);
+            failureStage = "StagingCleanupPathValidation";
+
+            var validatedCleanupPath =
+                _paths.ValidateExisting(plaintextPath);
+
+            var expectedCleanupPath =
+                _paths.CreateBackupPath(backupId);
+
+            if (!string.Equals(
+                    validatedCleanupPath,
+                    expectedCleanupPath,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "Restore staging cleanup path does not " +
+                    "match the selected backup identity.");
+            }
+
+            failureStage = "PlaintextStagingCleanup";
+
+            _stagingDeletion.DeleteVerified(
+                validatedCleanupPath,
+                verifiedStagingIdentity);
+
+            failureStage = "StagingCleanupVerification";
+
+            _stagingInspector.RequireEmptyStaging();
+
+            failureStage = "StagingCleanupCheckpoint";
+
+            _journal.RecordExecutionCheckpoint(
+                operation.OperationId,
+                "StagingCleaned",
+                previousRestoreHistoryId);
+
+            failureStage = "JournalCompletion";
 
             _journal.MarkCompleted(operation.OperationId);
         }
-        catch
+        catch (Exception restoreException)
         {
-            _journal.MarkRequiresReview(
-                operation.OperationId,
-                executing ? "Executing" : "Preparing");
+            try
+            {
+                _journal.MarkRequiresReview(
+                    operation.OperationId,
+                    executing ? "Executing" : "Preparing",
+                    failureStage);
+            }
+            catch (Exception journalException)
+            {
+                throw new AggregateException(
+                    "Restore operation failed and recovery " +
+                    "journal update also failed.",
+                    restoreException,
+                    journalException);
+            }
 
             throw;
         }
     }
 
     private async Task CreateRecoveryBackupAsync(
-    Guid operationId,
-    CancellationToken cancellationToken)
+        Guid operationId,
+        Guid selectedBackupId,
+        CancellationToken cancellationToken)
     {
-        var result = await _backupCreation.CreateAsync(
-            new CreateBackupRequest
-            {
-                IsProtected = true
-            },
+        if (_backupCreation is not
+            IPreRestoreBackupCreationWorkflow recoveryWorkflow)
+        {
+            throw new InvalidOperationException(
+                "The protected pre-restore backup workflow " +
+                "is unavailable.");
+        }
+
+        var result = await recoveryWorkflow.CreatePreRestoreAsync(
+            selectedBackupId,
             cancellationToken);
 
         if (result.BackupHistoryId == Guid.Empty ||
+            result.BackupHistoryId == selectedBackupId ||
             result.Status != BackupStatus.Completed ||
             result.FailureCode is not null)
         {
             throw new InvalidOperationException(
-                "Pre-restore recovery backup did not complete.");
+                "Pre-restore recovery backup is incomplete " +
+                "or conflicts with the selected restore backup.");
         }
 
         var history = await _catalog.GetByIdAsync(
@@ -179,8 +434,13 @@ public sealed class BackupOfflineRestorePreparationService
 
         if (history is null ||
             history.IsDeleted ||
+            history.BackupHistoryId != result.BackupHistoryId ||
+            !string.Equals(
+                history.BackupType,
+                BackupType.PreRestore.ToString(),
+                StringComparison.Ordinal) ||
             !history.IsSuccessful ||
-            !history.IsProtected ||
+            !history.IsProtected || 
             !history.IsEncrypted ||
             !history.IsVerified ||
             !history.IncludesDatabase ||
@@ -206,9 +466,10 @@ public sealed class BackupOfflineRestorePreparationService
                 "Recovery backup filename mismatch.");
         }
 
-        await using var package = await _storage.OpenReadAsync(
-            result.BackupHistoryId,
-            cancellationToken);
+        await using var package =
+            await _storage.OpenReadAsync(
+                result.BackupHistoryId,
+                cancellationToken);
 
         if (!package.CanRead)
         {
@@ -220,7 +481,8 @@ public sealed class BackupOfflineRestorePreparationService
             package,
             cancellationToken);
 
-        var actualSha256 = Convert.ToHexString(digest);
+        var actualSha256 =
+            Convert.ToHexString(digest);
 
         if (!string.Equals(
             actualSha256,
@@ -238,11 +500,45 @@ public sealed class BackupOfflineRestorePreparationService
                 "Recovery package size mismatch.");
         }
 
+        package.Position = 0;
+
+        await _encryption.DecryptAsync(
+            package,
+            Stream.Null,
+            recoveryPassphrase: null,
+            cancellationToken: cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
         _journal.RecordRecoveryBackup(
             operationId,
             result.BackupHistoryId,
             actualSha256,
             history.FileSizeBytes.Value);
-    }
 
+        var recorded = _journal.Inspect()
+            ?? throw new InvalidOperationException(
+                "Restore journal is missing after recording " +
+                "recovery evidence.");
+
+        if (recorded.OperationId != operationId ||
+            recorded.BackupHistoryId != selectedBackupId ||
+            recorded.RecoveryBackupId != result.BackupHistoryId ||
+            recorded.State != "Preparing" ||
+            recorded.RecoveryPackageSizeBytes !=
+                history.FileSizeBytes.Value ||
+            !string.Equals(
+                recorded.TargetDatabase,
+                _connectionFactory.DatabaseName,
+                StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(
+                recorded.RecoveryPackageSha256,
+                actualSha256,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                "Persisted recovery evidence does not match " +
+                "the verified recovery backup.");
+        }
+    }
 }

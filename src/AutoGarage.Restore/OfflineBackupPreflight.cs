@@ -8,6 +8,7 @@ using AutoGarage.Infrastructure.Backups.Security;
 using AutoGarage.Infrastructure.Backups.Storage;
 using AutoGarage.Infrastructure.Data;
 using AutoGarage.Infrastructure.Repositories;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,12 +28,20 @@ internal static class OfflineBackupPreflight
                 "A valid backup ID is required.",
                 nameof(backupId));
 
-        var connectionString =
+        var configuredConnectionString =
             configuration.GetConnectionString("AutoGarageDb");
 
-        if (string.IsNullOrWhiteSpace(connectionString))
+        if (string.IsNullOrWhiteSpace(configuredConnectionString))
+        {
             throw new InvalidOperationException(
                 "AutoGarage database connection is missing.");
+        }
+
+        var connectionString = new SqlConnectionStringBuilder(
+            configuredConnectionString)
+        {
+            Pooling = false
+        }.ConnectionString;
 
         var services = new ServiceCollection();
 

@@ -8,11 +8,17 @@ public sealed record OfflineRestoreRecord
 {
     public Guid OperationId { get; init; }
     public Guid BackupHistoryId { get; init; }
+    public Guid? SelectedBackupSetGuid { get; init; }
     public Guid? RecoveryBackupId { get; init; }
     public string? RecoveryPackageSha256 { get; init; }
     public long? RecoveryPackageSizeBytes { get; init; }
     public string TargetDatabase { get; init; } = "";
     public string State { get; init; } = "";
+    public string? FailureStage { get; init; }
+    public DateTime? FailedAtUtc { get; init; }
+    public string? LastCheckpoint { get; init; }
+    public DateTime? CheckpointAtUtc { get; init; }
+    public int? PreviousRestoreHistoryId { get; init; }
     public DateTime CreatedAtUtc { get; init; }
     public DateTime UpdatedAtUtc { get; init; }
 }
@@ -20,6 +26,7 @@ public sealed record OfflineRestoreRecord
 public sealed class OfflineRestoreJournal
 {
     private readonly string _directory;
+    private readonly string _archiveDirectory;
     private readonly object _sync = new();
 
     public OfflineRestoreJournal(BackupStorageOptions options)
@@ -27,7 +34,235 @@ public sealed class OfflineRestoreJournal
         ArgumentNullException.ThrowIfNull(options);
 
         _directory = Path.GetFullPath(
-            Path.Combine(options.CatalogDirectory, "Restore"));
+            Path.Combine(
+                options.CatalogDirectory,
+                "Restore"));
+
+        _archiveDirectory = Path.GetFullPath(
+            Path.Combine(
+                options.CatalogDirectory,
+                "RestoreArchive"));
+    }
+
+    public bool IsRecoveryBackupReferenced(
+    Guid backupHistoryId)
+    {
+        if (backupHistoryId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "A valid backup identity is required.",
+                nameof(backupHistoryId));
+        }
+
+        lock (_sync)
+        {
+            var active = Inspect();
+
+            if (active is not null)
+            {
+                if (active.RecoveryBackupId == backupHistoryId)
+                {
+                    return true;
+                }
+
+                throw new InvalidOperationException(
+                    "An active restore journal requires review.");
+            }
+
+            var catalogDirectory =
+                Path.GetDirectoryName(_archiveDirectory)
+                ?? throw new InvalidOperationException(
+                    "Restore catalog directory is invalid.");
+
+            RejectReparsePoint(catalogDirectory);
+
+            var archiveEntry = Directory
+                .EnumerateFileSystemEntries(
+                    catalogDirectory,
+                    "*",
+                    SearchOption.TopDirectoryOnly)
+                .SingleOrDefault(path =>
+                    string.Equals(
+                        Path.GetFileName(path),
+                        "RestoreArchive",
+                        StringComparison.OrdinalIgnoreCase));
+
+            if (archiveEntry is null)
+            {
+                return false;
+            }
+
+            RejectReparsePoint(archiveEntry);
+
+            if ((File.GetAttributes(archiveEntry) &
+                 FileAttributes.Directory) == 0)
+            {
+                throw new InvalidDataException(
+                    "Restore archive path is invalid.");
+            }
+
+            foreach (var path in Directory.EnumerateFileSystemEntries(
+                         archiveEntry,
+                         "*",
+                         SearchOption.TopDirectoryOnly))
+            {
+                RejectReparsePoint(path);
+
+                var attributes = File.GetAttributes(path);
+
+                if ((attributes & FileAttributes.Directory) != 0 ||
+                    !string.Equals(
+                        Path.GetExtension(path),
+                        ".json",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException(
+                        "Unexpected restore archive entry.");
+                }
+
+                var info = new FileInfo(path);
+
+                if (info.Length <= 0 ||
+                    info.Length > 1024 * 1024)
+                {
+                    throw new InvalidDataException(
+                        "Invalid restore archive record size.");
+                }
+
+                var record =
+                    JsonSerializer.Deserialize<OfflineRestoreRecord>(
+                        File.ReadAllText(path));
+
+                if (record is null ||
+                    record.OperationId == Guid.Empty ||
+                    record.BackupHistoryId == Guid.Empty ||
+                    record.State != "Completed" ||
+                    string.IsNullOrWhiteSpace(
+                        record.TargetDatabase) ||
+                    record.RecoveryBackupId is null ||
+                    record.RecoveryBackupId == Guid.Empty ||
+                    record.RecoveryBackupId ==
+                        record.BackupHistoryId ||
+                    record.RecoveryPackageSizeBytes is null or <= 0 ||
+                    string.IsNullOrWhiteSpace(
+                        record.RecoveryPackageSha256) ||
+                    record.RecoveryPackageSha256.Length != 64 ||
+                    !record.RecoveryPackageSha256.All(
+                        Uri.IsHexDigit) ||
+                    record.CreatedAtUtc == default ||
+                    record.UpdatedAtUtc < record.CreatedAtUtc ||
+                    !string.Equals(
+                        Path.GetFileName(path),
+                        $"{record.OperationId:N}.json",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException(
+                        "Invalid completed restore archive record.");
+                }
+
+                if (record.RecoveryBackupId == backupHistoryId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+
+    public void ArchiveCompleted(
+    Guid operationId,
+    string expectedDatabase)
+    {
+        if (operationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "A valid restore operation ID is required.",
+                nameof(operationId));
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(
+            expectedDatabase);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(
+                "Restore journal archival requires Windows.");
+        }
+
+        lock (_sync)
+        {
+            var current = Inspect()
+                ?? throw new InvalidOperationException(
+                    "No restore journal exists for archival.");
+
+            if (current.OperationId != operationId)
+            {
+                throw new InvalidOperationException(
+                    "Restore operation identity mismatch.");
+            }
+
+            if (current.State != "Completed")
+            {
+                throw new InvalidOperationException(
+                    "Only completed restore operations " +
+                    "can be archived.");
+            }
+
+            if (!string.Equals(
+                    current.TargetDatabase,
+                    expectedDatabase,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "Restore journal target database mismatch.");
+            }
+
+            if (current.RecoveryBackupId is null ||
+                current.RecoveryBackupId == Guid.Empty ||
+                current.RecoveryBackupId == current.BackupHistoryId ||
+                string.IsNullOrWhiteSpace(
+                    current.RecoveryPackageSha256) ||
+                current.RecoveryPackageSha256.Length != 64 ||
+                !current.RecoveryPackageSha256.All(Uri.IsHexDigit) ||
+                current.RecoveryPackageSizeBytes is null or <= 0)
+            {
+                throw new InvalidDataException(
+                    "Completed restore recovery evidence is invalid.");
+            }
+
+            if (current.CreatedAtUtc == default ||
+                current.UpdatedAtUtc == default ||
+                current.UpdatedAtUtc < current.CreatedAtUtc)
+            {
+                throw new InvalidDataException(
+                    "Restore journal timestamps are invalid.");
+            }
+
+            EnsureArchiveDirectory();
+
+            var sourcePath = GetPath(operationId);
+
+            var archivePath = Path.Combine(
+                _archiveDirectory,
+                $"{operationId:N}.json");
+
+            RejectReparsePoint(sourcePath);
+
+            if (File.Exists(archivePath) ||
+                Directory.Exists(archivePath))
+            {
+                throw new InvalidOperationException(
+                    "An archive already exists for this " +
+                    "restore operation.");
+            }
+
+            File.Move(
+                sourcePath,
+                archivePath,
+                overwrite: false);
+        }
     }
 
     public OfflineRestoreRecord Begin(
@@ -72,8 +307,24 @@ public sealed class OfflineRestoreJournal
         }
     }
 
-    public void MarkExecuting(Guid operationId)
+    public void MarkExecuting(
+        Guid operationId,
+        Guid selectedBackupSetGuid)
     {
+        if (operationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Restore operation ID is required.",
+                nameof(operationId));
+        }
+
+        if (selectedBackupSetGuid == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Verified SQL backup set identity is required.",
+                nameof(selectedBackupSetGuid));
+        }
+
         lock (_sync)
         {
             var record = Inspect()
@@ -82,33 +333,186 @@ public sealed class OfflineRestoreJournal
 
             if (record.OperationId != operationId ||
                 record.State != "Preparing" ||
+                record.SelectedBackupSetGuid.HasValue ||
                 record.RecoveryBackupId is null ||
                 record.RecoveryBackupId == Guid.Empty ||
+                record.RecoveryBackupId == record.BackupHistoryId ||
                 string.IsNullOrWhiteSpace(
                     record.RecoveryPackageSha256) ||
                 record.RecoveryPackageSha256.Length != 64 ||
+                !record.RecoveryPackageSha256.All(Uri.IsHexDigit) ||
                 record.RecoveryPackageSizeBytes is null or <= 0)
             {
                 throw new InvalidOperationException(
-                    "Verified recovery backup evidence is required " +
+                    "Verified recovery backup evidence and " +
+                    "a new SQL backup set identity are required " +
                     "before database restoration.");
             }
 
-            Transition(operationId, "Preparing", "Executing");
+            Transition(
+                operationId,
+                "Preparing",
+                "Executing",
+                selectedBackupSetGuid: selectedBackupSetGuid);
         }
     }
 
-    public void MarkCompleted(Guid operationId) =>
-        Transition(operationId, "Executing", "Completed");
+    public void RecordExecutionCheckpoint(
+    Guid operationId,
+    string checkpoint,
+    int previousRestoreHistoryId)
+    {
+        if (operationId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Restore operation ID is required.",
+                nameof(operationId));
+        }
+
+        if (previousRestoreHistoryId < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(previousRestoreHistoryId));
+        }
+
+        if (checkpoint is not (
+            "RestoreCommandPending" or
+            "RestoreCommandReturned" or
+            "DatabaseVerified" or
+            "StagingCleaned"))
+        {
+            throw new ArgumentException(
+                "Unknown restore execution checkpoint.",
+                nameof(checkpoint));
+        }
+
+        lock (_sync)
+        {
+            var current = Inspect()
+                ?? throw new InvalidOperationException(
+                    "Restore journal is missing.");
+
+            if (current.OperationId != operationId ||
+                current.State != "Executing" ||
+                current.SelectedBackupSetGuid is null ||
+                current.SelectedBackupSetGuid == Guid.Empty)
+            {
+                throw new InvalidOperationException(
+                    "Restore checkpoint operation mismatch.");
+            }
+
+            if (current.PreviousRestoreHistoryId.HasValue &&
+                current.PreviousRestoreHistoryId.Value !=
+                    previousRestoreHistoryId)
+            {
+                throw new InvalidOperationException(
+                    "Restore history baseline changed.");
+            }
+
+            var validTransition =
+                (current.LastCheckpoint, checkpoint) switch
+                {
+                    (null, "RestoreCommandPending") => true,
+
+                    ("RestoreCommandPending",
+                        "RestoreCommandReturned") => true,
+
+                    ("RestoreCommandReturned",
+                        "DatabaseVerified") => true,
+
+                    ("DatabaseVerified",
+                        "StagingCleaned") => true,
+
+                    _ => false
+                };
+
+            if (!validTransition)
+            {
+                throw new InvalidOperationException(
+                    "Invalid restore checkpoint transition.");
+            }
+
+            var now = DateTime.UtcNow;
+
+            var updated = current with
+            {
+                LastCheckpoint = checkpoint,
+                CheckpointAtUtc = now,
+                PreviousRestoreHistoryId =
+                    previousRestoreHistoryId,
+                UpdatedAtUtc = now
+            };
+
+            var path = GetPath(operationId);
+
+            var temporary =
+                path + "." +
+                Guid.NewGuid().ToString("N") +
+                ".tmp";
+
+            WriteFile(temporary, updated);
+
+            File.Move(
+                temporary,
+                path,
+                overwrite: true);
+        }
+    }
+
+    public void MarkCompleted(Guid operationId)
+    {
+        lock (_sync)
+        {
+            var current = Inspect()
+                ?? throw new InvalidOperationException(
+                    "Restore journal is missing.");
+
+            if (current.OperationId != operationId ||
+                current.State != "Executing" ||
+                current.SelectedBackupSetGuid is null ||
+                current.SelectedBackupSetGuid == Guid.Empty ||
+                current.LastCheckpoint != "StagingCleaned" ||
+                current.CheckpointAtUtc is null ||
+                current.PreviousRestoreHistoryId is null)
+            {
+                throw new InvalidOperationException(
+                    "Restore completion requires verified " +
+                    "database restoration and staging cleanup.");
+            }
+
+            Transition(
+                operationId,
+                "Executing",
+                "Completed");
+        }
+    }
 
     public void MarkRequiresReview(
         Guid operationId,
-        string expectedState)
+        string expectedState,
+        string? failureStage = null)
     {
+        if (expectedState is not ("Preparing" or "Executing"))
+        {
+            throw new InvalidOperationException(
+                "Only preparing or executing restore " +
+                "operations can require recovery review.");
+        }
+
+        if (failureStage is not null &&
+            (string.IsNullOrWhiteSpace(failureStage) ||
+             failureStage.Length > 100))
+        {
+            throw new ArgumentException(
+                "Invalid restore failure stage.",
+                nameof(failureStage));
+        }
+
         Transition(
             operationId,
             expectedState,
-            "RequiresReview");
+            "RequiresReview",
+            failureStage);
     }
 
     public OfflineRestoreRecord? Inspect()
@@ -167,7 +571,9 @@ public sealed class OfflineRestoreJournal
     private void Transition(
         Guid operationId,
         string expectedState,
-        string newState)
+        string newState,
+        string? failureStage = null,
+        Guid? selectedBackupSetGuid = null)
     {
         lock (_sync)
         {
@@ -182,10 +588,42 @@ public sealed class OfflineRestoreJournal
                     "Restore journal state mismatch.");
             }
 
+            if (newState == "Executing")
+            {
+                if (expectedState != "Preparing" ||
+                    selectedBackupSetGuid is null ||
+                    selectedBackupSetGuid == Guid.Empty ||
+                    current.SelectedBackupSetGuid.HasValue)
+                {
+                    throw new InvalidOperationException(
+                        "Invalid SQL backup identity transition.");
+                }
+            }
+            else if (selectedBackupSetGuid.HasValue)
+            {
+                throw new InvalidOperationException(
+                    "SQL backup identity cannot be replaced.");
+            }
+
+            var now = DateTime.UtcNow;
+
             var updated = current with
             {
                 State = newState,
-                UpdatedAtUtc = DateTime.UtcNow
+
+                SelectedBackupSetGuid =
+                    selectedBackupSetGuid ??
+                    current.SelectedBackupSetGuid,
+
+                FailureStage = newState == "RequiresReview"
+                    ? failureStage
+                    : null,
+
+                FailedAtUtc = newState == "RequiresReview"
+                    ? now
+                    : null,
+
+                UpdatedAtUtc = now
             };
 
             var path = GetPath(operationId);
@@ -245,6 +683,30 @@ public sealed class OfflineRestoreJournal
         }
 
         Directory.CreateDirectory(_directory);
+    }
+
+    private void EnsureArchiveDirectory()
+    {
+        var current = new DirectoryInfo(
+            _archiveDirectory);
+
+        while (current is not null)
+        {
+            if (current.Exists &&
+                (current.Attributes &
+                 FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException(
+                    "Restore archive cannot use symbolic " +
+                    "links or reparse points.");
+            }
+
+            current = current.Parent;
+        }
+
+        Directory.CreateDirectory(_archiveDirectory);
+
+        RejectReparsePoint(_archiveDirectory);
     }
 
     private static void RejectReparsePoint(string path)

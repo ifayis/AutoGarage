@@ -4,6 +4,7 @@ using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Enums;
 using AutoGarage.Infrastructure.Backups.Options;
 using AutoGarage.Infrastructure.Backups.Security;
+using System.Security.Cryptography;
 
 namespace AutoGarage.Infrastructure.Backups;
 
@@ -37,6 +38,31 @@ public sealed class BackupRestorePreflightService
         Guid backupId,
         RestoreBackupRequest request,
         CancellationToken cancellationToken = default)
+    {
+        await ValidateAndGetPlaintextHashAsync(
+            backupId,
+            request,
+            cancellationToken);
+    }
+
+    internal async Task<byte[]> ValidateAndGetPlaintextHashAsync(
+        Guid backupId,
+        RestoreBackupRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await ValidateForAuthorizationAsync(
+            backupId,
+            request,
+            cancellationToken);
+
+        return result.PlaintextHash;
+    }
+
+    public async Task<(byte[] PlaintextHash, string PackageSha256)>
+        ValidateForAuthorizationAsync(
+            Guid backupId,
+            RestoreBackupRequest request,
+            CancellationToken cancellationToken = default)
     {
         if (backupId == Guid.Empty)
             throw new ArgumentException(
@@ -84,47 +110,69 @@ public sealed class BackupRestorePreflightService
         }
 
         if (string.IsNullOrWhiteSpace(history.Sha256Checksum) ||
-            history.FileSizeBytes <= 0)
+            history.Sha256Checksum.Length != 64 ||
+            !history.Sha256Checksum.All(Uri.IsHexDigit) ||
+            history.FileSizeBytes is null or <= 0)
         {
             throw new InvalidDataException(
                 "Backup integrity metadata is missing.");
         }
 
-        await using (var package =
+        await using var package =
             await _storage.OpenReadAsync(
-                backupId, cancellationToken))
+                backupId,
+                cancellationToken);
+
+        if (!package.CanRead ||
+            !package.CanSeek ||
+            package.Length != history.FileSizeBytes.Value)
         {
-            if (!package.CanSeek ||
-                package.Length != history.FileSizeBytes)
-            {
-                throw new InvalidDataException(
-                    "Backup package size does not match the catalog.");
-            }
+            throw new InvalidDataException(
+                "Backup package size does not match the catalog.");
+        }
 
-            var checksum = await _integrity.ComputeSha256Async(
-                package, cancellationToken);
+        package.Position = 0;
 
-            if (!string.Equals(
+        var checksum = await _integrity.ComputeSha256Async(
+            package,
+            cancellationToken);
+
+        if (!string.Equals(
                 checksum,
                 history.Sha256Checksum,
                 StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException(
-                    "Backup package checksum verification failed.");
-            }
+        {
+            throw new InvalidDataException(
+                "Backup package checksum verification failed.");
         }
 
-        await using (var package =
-            await _storage.OpenReadAsync(
-                backupId, cancellationToken))
-        {
-            await _encryption.DecryptAsync(
-                package,
-                Stream.Null,
-                request.RecoveryPassphrase,
-                cancellationToken);
-        }
+        package.Position = 0;
+
+        using var plaintextHasher = SHA256.Create();
+
+        await using var hashingStream = new CryptoStream(
+            Stream.Null,
+            plaintextHasher,
+            CryptoStreamMode.Write,
+            leaveOpen: true);
+
+        await _encryption.DecryptAsync(
+            package,
+            hashingStream,
+            request.RecoveryPassphrase,
+            cancellationToken);
+
+        await hashingStream.FlushFinalBlockAsync(
+            cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
+
+        var plaintextHash = plaintextHasher.Hash
+            ?? throw new InvalidDataException(
+                "Authenticated plaintext checksum could not be generated.");
+
+        return (
+            PlaintextHash: plaintextHash,
+            PackageSha256: checksum.ToUpperInvariant());
     }
 }

@@ -3,14 +3,23 @@ using AutoGarage.Application.Features.Backups;
 using AutoGarage.Application.Interfaces.Services;
 using AutoGarage.Domain.Enums;
 using AutoGarage.Infrastructure.Backups.SqlServer;
+using static AutoGarage.Infrastructure.Backups.BackupCreationWorkflow;
 
 namespace AutoGarage.Infrastructure.Backups;
 
 internal sealed class BackupCreationWorkflow
-    : IBackupCreationWorkflow
+    : IBackupCreationWorkflow,
+      IPreRestoreBackupCreationWorkflow
 {
     private readonly BackupPackageCreationService _packageCreation;
     private readonly SqlBackupPackageFinalizer _finalizer;
+
+    internal interface IPreRestoreBackupCreationWorkflow
+    {
+        Task<BackupOperationResponse> CreatePreRestoreAsync(
+            Guid selectedBackupId,
+            CancellationToken cancellationToken = default);
+    }
 
     public BackupCreationWorkflow(
         BackupPackageCreationService packageCreation,
@@ -35,6 +44,64 @@ internal sealed class BackupCreationWorkflow
         var result = await _packageCreation.CreatePackageAsync(
             request,
             cancellationToken);
+
+        return await FinalizePackageAsync(
+            result,
+            cancellationToken);
+    }
+
+    async Task<BackupOperationResponse>
+    IPreRestoreBackupCreationWorkflow.CreatePreRestoreAsync(
+        Guid selectedBackupId,
+        CancellationToken cancellationToken)
+    {
+        if (selectedBackupId == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Selected backup identity is required.",
+                nameof(selectedBackupId));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(
+                "Pre-restore backup creation requires Windows.");
+        }
+
+        if (Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_OFFLINE_RESTORE_MODE") != "1")
+        {
+            throw new InvalidOperationException(
+                "Pre-restore backup creation requires " +
+                "offline restore mode.");
+        }
+
+        var recoveryBackupId = Guid.NewGuid();
+
+        if (recoveryBackupId == Guid.Empty ||
+            recoveryBackupId == selectedBackupId)
+        {
+            throw new InvalidOperationException(
+                "Invalid recovery backup identity.");
+        }
+
+        var result = await _packageCreation.CreatePackageAsync(
+            new CreateBackupRequest
+            {
+                IsProtected = true
+            },
+            recoveryBackupId,
+            BackupType.PreRestore,
+            cancellationToken);
+
+        if (result.BackupHistoryId != recoveryBackupId)
+        {
+            throw new InvalidOperationException(
+                "Created recovery backup identity does not " +
+                "match the intended backup identity.");
+        }
 
         return await FinalizePackageAsync(
             result,

@@ -177,14 +177,43 @@ internal sealed class SqlBackupRecoveryGate
                 "or is not a valid backup candidate.");
         }
 
-        if (records.Any(x => string.Equals(
-            x.BackupFileName,
-            expectedFileName,
-            StringComparison.OrdinalIgnoreCase)))
+        // A finalized historical backup can share its original
+        // filename with a subsequently decrypted restore file.
+        var matchingBackupRecords = records
+            .Where(x => string.Equals(
+                x.BackupFileName,
+                expectedFileName,
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        if (matchingBackupRecords.Length > 1)
         {
             throw new InvalidOperationException(
-                "Restore staging conflicts with an existing " +
-                "SQL backup journal entry.");
+                "Multiple SQL backup journal entries reference " +
+                "the restore staging file.");
+        }
+
+        if (matchingBackupRecords.Length == 1)
+        {
+            var historicalRecord = matchingBackupRecords[0];
+
+            if (historicalRecord.State !=
+                SqlBackupJournalState.Finalized)
+            {
+                throw new InvalidOperationException(
+                    "Restore staging conflicts with a non-finalized " +
+                    "SQL backup journal entry.");
+            }
+
+            if (!string.Equals(
+                    historicalRecord.DatabaseName,
+                    restore.TargetDatabase,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "Historical backup journal database does not " +
+                    "match the restore target database.");
+            }
         }
 
         foreach (var entry in staging.Entries)

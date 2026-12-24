@@ -35,7 +35,7 @@ public sealed class StockMovementService : IStockMovementService
                 "From date cannot be later than To date.");
         }
 
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 1_000_000);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var result = await _repository.GetAllAsync(

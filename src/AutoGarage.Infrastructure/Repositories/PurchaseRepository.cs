@@ -1,4 +1,5 @@
 
+using AutoGarage.Application.Common.Utilities;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Domain.Constants;
 using AutoGarage.Domain.Entities;
@@ -224,6 +225,16 @@ public sealed class PurchaseRepository : IPurchaseRepository
                     "This purchase cannot be updated because its inventory " +
                     "has been allocated to a sale.");
 
+            var discountShares = PurchaseDiscountAllocator.Allocate(
+                newItems.Select(item => (
+                    item.ProductId,
+                    Subtotal: decimal.Round(
+                        item.Quantity * item.UnitCost,
+                        3,
+                        MidpointRounding.AwayFromZero)
+                )),
+                updatedPurchase.DiscountAmount);
+
             var now = DateTime.UtcNow;
 
             purchase.SupplierId = updatedPurchase.SupplierId;
@@ -247,13 +258,7 @@ public sealed class PurchaseRepository : IPurchaseRepository
                 var lot = oldItem.InventoryLots.Single();
 
                 var lineAmount = newItem.UnitCost * newItem.Quantity;
-                var discountShare = updatedPurchase.SubTotal <= 0m
-                    ? 0m
-                    : decimal.Round(
-                        updatedPurchase.DiscountAmount *
-                        lineAmount / updatedPurchase.SubTotal,
-                        3,
-                        MidpointRounding.AwayFromZero);
+                var discountShare = discountShares[newItem.ProductId];
 
                 var effectiveUnitCost = decimal.Round(
                     (lineAmount - discountShare) / newItem.Quantity,
@@ -328,7 +333,9 @@ public sealed class PurchaseRepository : IPurchaseRepository
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(
+                System.Threading.CancellationToken.None);
+
             throw;
         }
     }
@@ -573,7 +580,9 @@ public sealed class PurchaseRepository : IPurchaseRepository
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(
+                System.Threading.CancellationToken.None);
+
             throw;
         }
     }
@@ -683,10 +692,13 @@ public sealed class PurchaseRepository : IPurchaseRepository
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(
+                System.Threading.CancellationToken.None);
+
             throw;
         }
     }
+ 
 
 
     public async Task<Purchase?> CreateAndReceiveAsync(
@@ -756,6 +768,16 @@ public sealed class PurchaseRepository : IPurchaseRepository
 
             var now = DateTime.UtcNow;
 
+            var discountShares = PurchaseDiscountAllocator.Allocate(
+                purchase.PurchaseItems.Select(item => (
+                    item.ProductId,
+                    Subtotal: decimal.Round(
+                        item.Quantity * item.UnitCost,
+                        3,
+                        MidpointRounding.AwayFromZero)
+                )),
+                purchase.DiscountAmount);
+
             _db.Purchases.Add(purchase);
 
             foreach (var item in purchase.PurchaseItems)
@@ -768,13 +790,7 @@ public sealed class PurchaseRepository : IPurchaseRepository
 
                 var lineAmount = item.Quantity * item.UnitCost;
 
-                var discountShare = purchase.SubTotal <= 0m
-                    ? 0m
-                    : decimal.Round(
-                        purchase.DiscountAmount *
-                        lineAmount / purchase.SubTotal,
-                        3,
-                        MidpointRounding.AwayFromZero);
+                var discountShare = discountShares[item.ProductId];
 
                 var effectiveUnitCost = decimal.Round(
                     (lineAmount - discountShare) / item.Quantity,
@@ -822,7 +838,6 @@ public sealed class PurchaseRepository : IPurchaseRepository
                 });
             }
 
-            // Update stock balances once for each product.
             foreach (var group in purchase.PurchaseItems
                          .GroupBy(x => x.ProductId))
             {
@@ -871,7 +886,9 @@ public sealed class PurchaseRepository : IPurchaseRepository
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            await transaction.RollbackAsync(
+                System.Threading.CancellationToken.None);
+
             throw;
         }
     }

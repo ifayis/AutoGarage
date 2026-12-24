@@ -1,5 +1,4 @@
-﻿
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using AutoGarage.Infrastructure.Backups.Options;
 using AutoGarage.Infrastructure.Backups.Restore;
 using AutoGarage.Infrastructure.Backups.Security;
@@ -15,7 +14,16 @@ internal static class OfflineRecoveryEvidence
     {
         ArgumentNullException.ThrowIfNull(options);
 
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(
+                "Offline recovery verification requires Windows.");
+        }
+
         var journal = new OfflineRestoreJournal(options);
+
         var record = journal.Inspect()
             ?? throw new InvalidOperationException(
                 "No offline restore record exists.");
@@ -36,50 +44,51 @@ internal static class OfflineRecoveryEvidence
 
         var storage = new BackupStorageService(options);
 
-        await using (var package =
-            await storage.OpenReadAsync(
-                id,
-                cancellationToken))
-        {
-            if (!package.CanSeek ||
-                package.Length != size)
-            {
-                throw new InvalidDataException(
-                    "Recovery package size mismatch.");
-            }
-
-            var digest = Convert.ToHexString(
-                await SHA256.HashDataAsync(
-                    package,
-                    cancellationToken));
-
-            if (!string.Equals(
-                digest,
-                record.RecoveryPackageSha256,
-                StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException(
-                    "Recovery package checksum mismatch.");
-            }
-        }
-
         var keys = new BackupRecoveryKeyService(
             options,
             new BackupKeyProtectionService());
 
         var encryption = new BackupEncryptionService(keys);
 
-        await using (var package =
+        await using var package =
             await storage.OpenReadAsync(
                 id,
-                cancellationToken))
+                cancellationToken);
+
+        if (!package.CanRead ||
+            !package.CanSeek ||
+            package.Length != size)
         {
-            await encryption.DecryptAsync(
-                package,
-                Stream.Null,
-                recoveryPassphrase: null,
-                cancellationToken: cancellationToken);
+            throw new InvalidDataException(
+                "Recovery package is unreadable " +
+                "or its size does not match.");
         }
+
+        package.Position = 0;
+
+        var digest = Convert.ToHexString(
+            await SHA256.HashDataAsync(
+                package,
+                cancellationToken));
+
+        if (!string.Equals(
+                digest,
+                record.RecoveryPackageSha256,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                "Recovery package checksum mismatch.");
+        }
+
+        package.Position = 0;
+
+        await encryption.DecryptAsync(
+            package,
+            Stream.Null,
+            recoveryPassphrase: null,
+            cancellationToken: cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         Console.WriteLine(
             $"Recovery backup: {id}");
@@ -91,6 +100,6 @@ internal static class OfflineRecoveryEvidence
             "Recovery package authentication passed.");
 
         Console.WriteLine(
-            "No database operation was executed.");
+            "Recovery evidence verification completed.");
     }
 }

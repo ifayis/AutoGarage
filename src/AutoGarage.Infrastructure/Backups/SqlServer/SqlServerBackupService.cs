@@ -28,12 +28,40 @@ public sealed class SqlServerBackupService
         SqlBackupPathValidator pathValidator,
         SqlServerBackupOptions options,
         OfflineRestoreJournal offlineRestoreJournal)
-        : this(connectionFactory, pathValidator, options)
+        : this(
+            connectionFactory,
+            pathValidator,
+            options,
+            new SqlBackupCommandExecutor())
     {
-        _offlineRestoreJournal =
-            offlineRestoreJournal
-            ?? throw new ArgumentNullException(
-                nameof(offlineRestoreJournal));
+        ArgumentNullException.ThrowIfNull(
+            offlineRestoreJournal);
+
+        _offlineRestoreJournal = offlineRestoreJournal;
+
+        var isolatedRestore =
+            string.Equals(
+                Environment.GetEnvironmentVariable(
+                    "AUTOGARAGE_ISOLATED_RESTORE_TEST"),
+                "1",
+                StringComparison.Ordinal)
+            &&
+            string.Equals(
+                connectionFactory.DatabaseName,
+                "AutoGarage_RestoreTests",
+                StringComparison.Ordinal);
+
+        var recovery = isolatedRestore
+            ? SqlBackupProductionRecovery
+                .CreateForIsolatedRestore(
+                    pathValidator,
+                    connectionFactory)
+            : SqlBackupProductionRecovery.Create(
+                pathValidator,
+                connectionFactory);
+
+        _recoveryJournal = recovery.Journal;
+        _recoveryGate = recovery.Gate;
     }
 
     public SqlServerBackupService(
@@ -47,7 +75,9 @@ public sealed class SqlServerBackupService
             new SqlBackupCommandExecutor())
     {
         var recovery =
-            SqlBackupProductionRecovery.Create(pathValidator);
+            SqlBackupProductionRecovery.Create(
+                pathValidator,
+                connectionFactory);
 
         _recoveryJournal = recovery.Journal;
         _recoveryGate = recovery.Gate;
@@ -438,6 +468,15 @@ public sealed class SqlServerBackupService
         string serverBackupPath,
         CancellationToken cancellationToken = default)
     {
+        _ = await VerifyAndGetBackupSetGuidAsync(
+            serverBackupPath,
+            cancellationToken);
+    }
+
+    public async Task<Guid> VerifyAndGetBackupSetGuidAsync(
+        string serverBackupPath,
+        CancellationToken cancellationToken = default)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         using var operationLock =
@@ -455,6 +494,10 @@ public sealed class SqlServerBackupService
         await using var connection =
             await _connectionFactory.OpenAsync(
                 cancellationToken);
+
+        await _connectionFactory.VerifyServerIdentityAsync(
+            connection,
+            cancellationToken);
 
         var metadata = await ReadMetadataCoreAsync(
             connection,
@@ -484,6 +527,8 @@ public sealed class SqlServerBackupService
             cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
+
+        return metadata.BackupSetGuid;
     }
 
     public async Task<SqlBackupMetadata> ReadMetadataAsync(
@@ -530,15 +575,21 @@ public sealed class SqlServerBackupService
                 "SQL restoration requires Windows.");
         }
 
-        if (!string.Equals(
-            _connectionFactory.DatabaseName,
-            "AutoGarage_BackupTests",
-            StringComparison.Ordinal))
+        var isAllowedTestDatabase =
+            string.Equals(
+                _connectionFactory.DatabaseName,
+                "AutoGarage_BackupTests",
+                StringComparison.Ordinal) ||
+            string.Equals(
+                _connectionFactory.DatabaseName,
+                "AutoGarage_RestoreTests",
+                StringComparison.Ordinal);
+
+        if (!isAllowedTestDatabase)
         {
             throw new InvalidOperationException(
-                "Database restoration is currently restricted " +
-                "to the isolated AutoGarage_BackupTests database. " +
-                "Production database restoration is disabled.");
+                "SQL restoration is restricted to isolated test databases. " +
+                "Production database restoration remains disabled.");
         }
 
         if (!string.Equals(
@@ -548,8 +599,18 @@ public sealed class SqlServerBackupService
             StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "Database restoration is disabled in the " +
-                "running application. Use offline recovery.");
+                "SQL restoration requires offline restore mode.");
+        }
+
+        if (!string.Equals(
+        Environment.GetEnvironmentVariable(
+            "AUTOGARAGE_ISOLATED_RESTORE_TEST"),
+        "1",
+        StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "SQL restoration requires explicit " +
+                "isolated test execution.");
         }
 
         using var operationLock =
@@ -573,6 +634,52 @@ public sealed class SqlServerBackupService
         var restoreRecord = _offlineRestoreJournal.Inspect()
             ?? throw new InvalidOperationException(
                 "Offline restore journal is missing.");
+
+        if (restoreRecord.OperationId == Guid.Empty ||
+    restoreRecord.BackupHistoryId == Guid.Empty ||
+    restoreRecord.State != "Executing" ||
+    restoreRecord.LastCheckpoint != "RestoreCommandPending" ||
+    restoreRecord.CheckpointAtUtc is null ||
+    restoreRecord.PreviousRestoreHistoryId is null or < 0 ||
+    restoreRecord.FailureStage is not null ||
+    restoreRecord.FailedAtUtc.HasValue ||
+    restoreRecord.SelectedBackupSetGuid is null ||
+    restoreRecord.SelectedBackupSetGuid == Guid.Empty)
+        {
+            throw new InvalidOperationException(
+                "The restore journal does not authorize " +
+                "SQL database execution.");
+        }
+
+        if (restoreRecord.RecoveryBackupId is null ||
+            restoreRecord.RecoveryBackupId == Guid.Empty ||
+            restoreRecord.RecoveryBackupId ==
+                restoreRecord.BackupHistoryId ||
+            restoreRecord.RecoveryPackageSizeBytes is null or <= 0 ||
+            string.IsNullOrWhiteSpace(
+                restoreRecord.RecoveryPackageSha256) ||
+            restoreRecord.RecoveryPackageSha256.Length != 64 ||
+            !restoreRecord.RecoveryPackageSha256.All(Uri.IsHexDigit))
+        {
+            throw new InvalidDataException(
+                "Verified recovery backup evidence is required " +
+                "before SQL database execution.");
+        }
+
+        var expectedRestorePath =
+            _pathValidator.CreateBackupPath(
+                restoreRecord.BackupHistoryId);
+
+        if (!string.Equals(
+                path,
+                expectedRestorePath,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "The SQL staging path does not match " +
+                "the authorized restore backup.");
+        }
+
 
         if (!string.Equals(
             restoreRecord.TargetDatabase,
@@ -600,7 +707,7 @@ public sealed class SqlServerBackupService
                 "Offline restore requires a master database connection.");
         }
 
-        await ValidateTargetDatabaseAsync(
+        await _connectionFactory.VerifyServerIdentityAsync(
             connection,
             cancellationToken);
 
@@ -608,11 +715,23 @@ public sealed class SqlServerBackupService
             connection,
             path,
             cancellationToken);
+        await ValidateTargetDatabaseAsync(
+            connection,
+            cancellationToken);
 
         ValidateMetadata(metadata);
 
-        await SqlRestoreFileLayoutGuard.ValidateAsync(
-            connection,
+        if (metadata.BackupSetGuid == Guid.Empty ||
+            metadata.BackupSetGuid !=
+                restoreRecord.SelectedBackupSetGuid)
+        {
+            throw new InvalidDataException(
+                "The SQL backup set identity does not match " +
+                "the authorized restore journal. " +
+                "Database restoration is blocked.");
+        }
+
+        await SqlRestoreFileLayoutGuard.ValidateAsync(connection,
             path,
             _connectionFactory.DatabaseName,
             cancellationToken);
@@ -622,10 +741,10 @@ public sealed class SqlServerBackupService
             verify.CommandTimeout = _verificationTimeout;
 
             verify.CommandText = """
-            RESTORE VERIFYONLY
-            FROM DISK = @BackupPath
-            WITH FILE = 1, CHECKSUM, STOP_ON_ERROR;
-            """;
+                RESTORE VERIFYONLY
+                FROM DISK = @BackupPath
+                WITH FILE = 1, CHECKSUM, STOP_ON_ERROR;
+                """;
 
             AddPathParameter(verify, path);
 
@@ -638,17 +757,17 @@ public sealed class SqlServerBackupService
             sessions.CommandTimeout = 30;
 
             sessions.CommandText = """
-            SELECT COUNT_BIG(*)
-            FROM sys.dm_exec_sessions AS s
-            LEFT JOIN sys.dm_exec_requests AS r
-                ON s.session_id = r.session_id
-            WHERE s.session_id <> @@SPID
-              AND s.is_user_process = 1
-              AND (
-                  s.database_id = DB_ID(@DatabaseName)
-                  OR r.database_id = DB_ID(@DatabaseName)
-              );
-            """;
+                SELECT COUNT_BIG(*)
+                FROM sys.dm_exec_sessions AS s
+                LEFT JOIN sys.dm_exec_requests AS r
+                    ON s.session_id = r.session_id
+                WHERE s.session_id <> @@SPID
+                  AND s.is_user_process = 1
+                  AND (
+                      s.database_id = DB_ID(@DatabaseName)
+                      OR r.database_id = DB_ID(@DatabaseName)
+                  );
+                """;
 
             sessions.Parameters.Add(
                 "@DatabaseName",
@@ -689,6 +808,31 @@ public sealed class SqlServerBackupService
             """;
 
         AddPathParameter(restore, path);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var finalRestoreRecord =
+            _offlineRestoreJournal.Inspect();
+
+        if (finalRestoreRecord is null ||
+            finalRestoreRecord != restoreRecord)
+        {
+            throw new InvalidOperationException(
+                "The restore journal changed before " +
+                "SQL database execution.");
+        }
+
+        if (Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_OFFLINE_RESTORE_MODE") != "1" ||
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_ISOLATED_RESTORE_TEST") != "1")
+        {
+            throw new InvalidOperationException(
+                "Restore execution permissions changed " +
+                "before SQL database execution.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         await restore.ExecuteNonQueryAsync(
             CancellationToken.None);
@@ -798,6 +942,11 @@ public sealed class SqlServerBackupService
                     reader,
                     "Position"),
 
+            BackupSetGuid =
+                SqlBackupMetadataReader.ReadGuid(
+                    reader,
+                    "BackupSetGUID"),
+
             BackupStartDate =
                 SqlBackupMetadataReader.ReadDateTime(
                     reader,
@@ -878,6 +1027,12 @@ public sealed class SqlServerBackupService
         {
             throw new InvalidDataException(
                 "Unexpected SQL backup set position.");
+        }
+
+        if (metadata.BackupSetGuid == Guid.Empty)
+        {
+            throw new InvalidDataException(
+                "The SQL backup set identity is missing or invalid.");
         }
 
         if (!metadata.HasBackupChecksums)

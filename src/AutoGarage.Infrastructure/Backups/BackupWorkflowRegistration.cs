@@ -36,6 +36,8 @@ public static class BackupWorkflowRegistration
         });
 
         services.AddScoped<BackupRetentionExecutor>();
+        services.AddScoped<IBackupProtectionService, BackupProtectionService>();
+        services.AddScoped<IBackupVerificationService, BackupVerificationService>();
         services.AddScoped<BackupRetentionRecoveryInspector>();
         services.AddScoped<BackupRetentionCatalogReader>();
         services.AddScoped<BackupRetentionQuarantinePaths>();
@@ -52,19 +54,23 @@ public static class BackupWorkflowRegistration
         services.AddScoped<BackupCreationWorkflow>();
 
         services.AddScoped<BackupRestorePreflightService>();
+        services.AddScoped<PostRestoreVerificationService>();
         services.AddScoped<BackupOfflineRestorePreparationService>();
         services.AddSingleton<OfflineRestoreJournal>();
 
         services.AddScoped<IBackupCreationWorkflow>(
             sp => sp.GetRequiredService<BackupCreationWorkflow>());
-        
+
         services.AddScoped<SqlBackupRecoveryJournal>(sp =>
         {
             var paths = sp.GetRequiredService<
                 SqlBackupPathValidator>();
 
+            var connectionFactory = sp.GetRequiredService<
+                SqlBackupConnectionFactory>();
+
             return SqlBackupProductionRecovery
-                .Create(paths)
+                .Create(paths, connectionFactory)
                 .Journal;
         });
 

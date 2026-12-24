@@ -1,4 +1,5 @@
 
+using AutoGarage.Application.Common.Utilities;
 using AutoGarage.Application.Features.Purchases;
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Services;
@@ -183,8 +184,34 @@ public sealed class PurchaseService : IPurchaseService
             throw new ArgumentException(
                 "Discount cannot exceed the subtotal.");
 
+
+
+        var purchaseItems = purchase.PurchaseItems.ToList();
+
+        var discountShares = PurchaseDiscountAllocator.Allocate(
+            purchaseItems.Select(item => (
+                item.ProductId,
+                Subtotal: RoundMoney(item.UnitCost * item.Quantity)
+            )),
+            purchase.DiscountAmount);
+
+        foreach (var item in purchaseItems)
+        {
+            var lineSubtotal = RoundMoney(
+                item.UnitCost * item.Quantity);
+
+            var taxableAmount = RoundMoney(
+                lineSubtotal - discountShares[item.ProductId]);
+
+            item.VATAmount = RoundMoney(
+                taxableAmount * item.VATRate / 100m);
+
+            item.LineTotal = RoundMoney(
+                taxableAmount + item.VATAmount);
+        }
+
         purchase.VATAmount = RoundMoney(
-            purchase.PurchaseItems.Sum(x => x.VATAmount));
+            purchaseItems.Sum(x => x.VATAmount));
 
         purchase.GrandTotal = RoundMoney(
             purchase.SubTotal
@@ -263,10 +290,22 @@ public sealed class PurchaseService : IPurchaseService
         if (products.Count != productIds.Length)
             throw new ArgumentException("One or more products do not exist or are inactive.");
 
-        var subTotal = request.Items.Sum(x => x.Quantity * x.UnitCost);
+        var subTotal = RoundMoney(
+            request.Items.Sum(
+                x => x.Quantity * RoundMoney(x.UnitCost)));
 
         if (request.DiscountAmount > subTotal)
             throw new ArgumentException("Discount cannot exceed subtotal.");
+
+        var roundedDiscount = RoundMoney(request.DiscountAmount);
+
+        var discountShares = PurchaseDiscountAllocator.Allocate(
+            request.Items.Select(item => (
+                item.ProductId,
+                Subtotal: RoundMoney(
+                    RoundMoney(item.UnitCost) * item.Quantity)
+            )),
+            roundedDiscount);
 
         var updatedItems = new List<PurchaseItem>();
         decimal vatTotal = 0;
@@ -275,18 +314,22 @@ public sealed class PurchaseService : IPurchaseService
         {
             var product = products[item.ProductId];
 
-            var lineSubTotal = item.Quantity * item.UnitCost;
+            var roundedUnitCost = RoundMoney(item.UnitCost);
 
-            var discountShare = subTotal == 0
-                ? 0
-                : RoundMoney(
-                    request.DiscountAmount * lineSubTotal / subTotal);
+            var lineSubTotal = RoundMoney(
+                roundedUnitCost * item.Quantity);
 
-            var taxableAmount = lineSubTotal - discountShare;
+            var discountShare = discountShares[item.ProductId];
 
-            var vatAmount = product.VATApplicable
-                ? RoundMoney(taxableAmount * item.VATRate / 100)
-                : 0;
+            var taxableAmount = RoundMoney(
+                lineSubTotal - discountShare);
+
+            var effectiveVatRate = product.VATApplicable
+                ? item.VATRate
+                : 0m;
+
+            var vatAmount = RoundMoney(
+                taxableAmount * effectiveVatRate / 100m);
 
             vatTotal += vatAmount;
 
@@ -295,8 +338,8 @@ public sealed class PurchaseService : IPurchaseService
                 PurchaseItemId = Guid.NewGuid(),
                 ProductId = item.ProductId,
                 Quantity = item.Quantity,
-                UnitCost = item.UnitCost,
-                VATRate = item.VATRate,
+                UnitCost = roundedUnitCost,
+                VATRate = effectiveVatRate,
                 VATAmount = vatAmount,
                 LineTotal = RoundMoney(taxableAmount + vatAmount),
                 CreatedAt = DateTime.UtcNow
@@ -310,10 +353,10 @@ public sealed class PurchaseService : IPurchaseService
             PurchaseDate = request.PurchaseDate,
             CurrencyCode = "OMR",
             SubTotal = RoundMoney(subTotal),
-            DiscountAmount = RoundMoney(request.DiscountAmount),
+            DiscountAmount = roundedDiscount,
             VATAmount = RoundMoney(vatTotal),
             GrandTotal = RoundMoney(
-                subTotal - request.DiscountAmount + vatTotal),
+                subTotal - roundedDiscount + vatTotal),
             Notes = Clean(request.Notes),
             Status = "Received",
             UpdatedAt = DateTime.UtcNow,

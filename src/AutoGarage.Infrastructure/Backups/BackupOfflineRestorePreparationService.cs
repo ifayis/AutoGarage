@@ -5,6 +5,7 @@ using AutoGarage.Domain.Enums;
 using AutoGarage.Infrastructure.Backups.Options;
 using AutoGarage.Infrastructure.Backups.Restore;
 using AutoGarage.Infrastructure.Backups.SqlServer;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Cryptography;
 using static AutoGarage.Infrastructure.Backups.BackupCreationWorkflow;
 
@@ -21,6 +22,7 @@ public sealed class BackupOfflineRestorePreparationService
     private readonly OfflineRestoreJournal _journal;
     private readonly IBackupCreationWorkflow _backupCreation;
     private readonly IBackupCatalogService _catalog;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly RestoreAuthorizationStore _authorizationStore;
     private readonly PostRestoreVerificationService _postRestoreVerification;
     private readonly SqlBackupHandleBoundDeletion _stagingDeletion;
@@ -39,6 +41,7 @@ public sealed class BackupOfflineRestorePreparationService
         IBackupCatalogService catalog,
         RestoreAuthorizationStore authorizationStore,
         PostRestoreVerificationService postRestoreVerification,
+        IServiceScopeFactory scopeFactory,
         BackupStorageOptions storageOptions)
     {
         _preflight = preflight;
@@ -56,6 +59,8 @@ public sealed class BackupOfflineRestorePreparationService
             ?? throw new ArgumentNullException(nameof(authorizationStore));
         _postRestoreVerification = postRestoreVerification
             ?? throw new ArgumentNullException(nameof(postRestoreVerification));
+        _scopeFactory = scopeFactory
+            ?? throw new ArgumentNullException(nameof(scopeFactory));
         ArgumentNullException.ThrowIfNull(storageOptions);
         _stagingDeletion = new SqlBackupHandleBoundDeletion(
             storageOptions.SqlStagingDirectory);
@@ -209,6 +214,8 @@ public sealed class BackupOfflineRestorePreparationService
 
             int previousRestoreHistoryId;
 
+            RestoreCatalogSnapshot catalogSnapshot;
+
             await using (var protectedBackup = new FileStream(
                 plaintextPath,
                 FileMode.Open,
@@ -263,7 +270,7 @@ public sealed class BackupOfflineRestorePreparationService
 
                 failureStage = "RestoreCatalogSnapshotCapture";
 
-                var catalogSnapshot =
+                catalogSnapshot =
                     await CaptureRestoreCatalogAsync(
                         recoveryRecord,
                         backupId,
@@ -428,6 +435,37 @@ public sealed class BackupOfflineRestorePreparationService
                 "StagingCleaned",
                 previousRestoreHistoryId);
 
+            failureStage = "CatalogReconciliation";
+
+            await ReconcileRestoreCatalogAsync(
+                operation.OperationId,
+                catalogSnapshot,
+                request.RecoveryPassphrase,
+                CancellationToken.None);
+
+            failureStage = "CatalogReconciliationVerification";
+
+            var reconciledRecord = _journal.Inspect()
+                ?? throw new InvalidOperationException(
+                    "Restore journal disappeared after reconciliation.");
+
+            if (reconciledRecord.OperationId != operation.OperationId ||
+                reconciledRecord.State != "Executing" ||
+                reconciledRecord.LastCheckpoint != "CatalogReconciled" ||
+                reconciledRecord.BackupHistoryId != backupId ||
+                reconciledRecord.SelectedBackupSetGuid !=
+                    catalogSnapshot.SelectedBackupSetGuid ||
+                reconciledRecord.RecoveryBackupId !=
+                    catalogSnapshot.Recovery?.BackupHistoryId ||
+                reconciledRecord.PreviousRestoreHistoryId !=
+                    previousRestoreHistoryId ||
+                reconciledRecord.FailureStage is not null ||
+                reconciledRecord.FailedAtUtc.HasValue)
+            {
+                throw new InvalidDataException(
+                    "Catalog reconciliation checkpoint verification failed.");
+            }
+
             failureStage = "JournalCompletion";
 
             _journal.MarkCompleted(operation.OperationId);
@@ -451,6 +489,229 @@ public sealed class BackupOfflineRestorePreparationService
             }
 
             throw;
+        }
+    }
+
+    private async Task ReconcileRestoreCatalogAsync(
+    Guid operationId,
+    RestoreCatalogSnapshot catalogSnapshot,
+    string? recoveryPassphrase,
+    CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(catalogSnapshot);
+
+        if (operationId == Guid.Empty ||
+            catalogSnapshot.OperationId != operationId ||
+            catalogSnapshot.Selected is null ||
+            catalogSnapshot.Recovery is null)
+        {
+            throw new InvalidDataException(
+                "Invalid catalog reconciliation identity.");
+        }
+
+        if (_connectionFactory.DatabaseName is not (
+                "AutoGarage_BackupTests" or
+                "AutoGarage_RestoreTests") ||
+            catalogSnapshot.TargetDatabase !=
+                _connectionFactory.DatabaseName)
+        {
+            throw new InvalidOperationException(
+                "Production catalog reconciliation is disabled.");
+        }
+
+        if (Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_OFFLINE_RESTORE_MODE") != "1" ||
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_ISOLATED_RESTORE_TEST") != "1")
+        {
+            throw new InvalidOperationException(
+                "Isolated offline operation is required.");
+        }
+
+        using var mutex =
+            await SqlBackupCrossProcessLock.AcquireAsync(
+                cancellationToken);
+
+        var record = _journal.Inspect()
+            ?? throw new InvalidOperationException(
+                "Restore journal is missing before reconciliation.");
+
+        if (record.OperationId != operationId ||
+            record.State != "Executing" ||
+            record.LastCheckpoint != "StagingCleaned" ||
+            record.CheckpointAtUtc is null ||
+            record.FailureStage is not null ||
+            record.FailedAtUtc.HasValue ||
+            record.TargetDatabase !=
+                _connectionFactory.DatabaseName ||
+            record.PreviousRestoreHistoryId is null or < 0 ||
+            record.SelectedBackupSetGuid is not Guid backupSetGuid ||
+            backupSetGuid == Guid.Empty ||
+            record.RecoveryBackupId is not Guid recoveryId ||
+            recoveryId == Guid.Empty ||
+            recoveryId == record.BackupHistoryId ||
+            record.BackupHistoryId !=
+                catalogSnapshot.Selected.BackupHistoryId ||
+            recoveryId !=
+                catalogSnapshot.Recovery.BackupHistoryId)
+        {
+            throw new InvalidDataException(
+                "Restore checkpoint is not eligible for reconciliation.");
+        }
+
+        _stagingInspector.RequireEmptyStaging();
+
+        var verifiedServerName =
+            await _connectionFactory.GetVerifiedServerIdentityAsync(
+                cancellationToken);
+
+        var persisted =
+            RestoreCatalogSnapshotStore.ReadVerified(
+                operationId,
+                verifiedServerName,
+                _connectionFactory.DatabaseName,
+                record.BackupHistoryId,
+                recoveryId,
+                backupSetGuid);
+
+        if (persisted != catalogSnapshot)
+        {
+            throw new InvalidDataException(
+                "Protected catalog snapshot changed after restoration.");
+        }
+
+        await using var selectedPackage =
+            await _storage.OpenReadAsync(
+                record.BackupHistoryId,
+                cancellationToken);
+
+        await using var recoveryPackage =
+            await _storage.OpenReadAsync(
+                recoveryId,
+                cancellationToken);
+
+        await VerifyReconciliationPackageAsync(
+            catalogSnapshot.Selected,
+            selectedPackage,
+            recoveryPassphrase,
+            cancellationToken);
+
+        await VerifyReconciliationPackageAsync(
+            catalogSnapshot.Recovery,
+            recoveryPackage,
+            recoveryPassphrase: null,
+            cancellationToken: cancellationToken);
+
+        await _postRestoreVerification.VerifyAsync(
+            record.PreviousRestoreHistoryId.Value,
+            backupSetGuid,
+            cancellationToken);
+
+        _stagingInspector.RequireEmptyStaging();
+
+        if (_journal.Inspect() != record)
+        {
+            throw new InvalidDataException(
+                "Restore journal changed during reconciliation checks.");
+        }
+
+        var action = await RestoreCatalogTransaction.ExecuteAsync(
+            _scopeFactory,
+            _journal,
+            record,
+            catalogSnapshot,
+            cancellationToken);
+
+        if (action is not (
+            RestoreCatalogAction.None or
+            RestoreCatalogAction.CompleteSelectedAndInsertRecovery))
+        {
+            throw new InvalidOperationException(
+                "Unexpected catalog reconciliation result.");
+        }
+
+        if (_journal.Inspect() != record)
+        {
+            throw new InvalidDataException(
+                "Restore journal changed after catalog transaction.");
+        }
+
+        _stagingInspector.RequireEmptyStaging();
+
+        _journal.RecordCatalogReconciled(record);
+    }
+
+    private async Task VerifyReconciliationPackageAsync(
+    RestoreCatalogEntry entry,
+    Stream package,
+    string? recoveryPassphrase,
+    CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(package);
+
+        if (entry.BackupHistoryId == Guid.Empty ||
+            entry.FileSizeBytes <= 0 ||
+            !entry.IsProtected ||
+            string.IsNullOrWhiteSpace(entry.Sha256Checksum) ||
+            entry.Sha256Checksum.Length != 64 ||
+            !entry.Sha256Checksum.All(Uri.IsHexDigit))
+        {
+            throw new InvalidDataException(
+                "Invalid reconciliation package metadata.");
+        }
+
+        var expectedFileName =
+            $"{entry.BackupHistoryId:N}" +
+            BackupStorageOptions.PackageExtension;
+
+        if (!string.Equals(
+                entry.BackupFileName,
+                expectedFileName,
+                StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "Reconciliation package name mismatch.");
+        }
+
+        if (!package.CanRead ||
+            !package.CanSeek ||
+            package.Length != entry.FileSizeBytes)
+        {
+            throw new InvalidDataException(
+                "Reconciliation package size mismatch.");
+        }
+
+        package.Position = 0;
+
+        var actualHash = await SHA256.HashDataAsync(
+            package,
+            cancellationToken);
+
+        var expectedHash = Convert.FromHexString(
+            entry.Sha256Checksum);
+
+        if (!CryptographicOperations.FixedTimeEquals(
+                actualHash,
+                expectedHash))
+        {
+            throw new InvalidDataException(
+                "Reconciliation package checksum mismatch.");
+        }
+
+        package.Position = 0;
+
+        await _encryption.DecryptAsync(
+            package,
+            Stream.Null,
+            recoveryPassphrase,
+            cancellationToken);
+
+        if (package.Position != package.Length ||
+            package.Length != entry.FileSizeBytes)
+        {
+            throw new InvalidDataException(
+                "Reconciliation package content is incomplete.");
         }
     }
 

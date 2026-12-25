@@ -222,7 +222,7 @@ internal sealed record RestoreCatalogSnapshot
             isRecovery: true);
     }
 
-    private static RestoreCatalogEntry CaptureEntry(
+    internal static RestoreCatalogEntry CaptureEntry(
         BackupHistory history,
         string expectedDatabase,
         bool isRecovery)

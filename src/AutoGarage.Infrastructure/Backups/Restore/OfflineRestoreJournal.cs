@@ -459,6 +459,80 @@ public sealed class OfflineRestoreJournal
         }
     }
 
+    internal void RecordCatalogReconciled(
+    OfflineRestoreRecord expectedRecord)
+    {
+        ArgumentNullException.ThrowIfNull(expectedRecord);
+
+        lock (_sync)
+        {
+            var current = Inspect()
+                ?? throw new InvalidOperationException(
+                    "Restore journal is missing.");
+
+            if (current != expectedRecord ||
+                current.OperationId == Guid.Empty ||
+                current.BackupHistoryId == Guid.Empty ||
+                current.State != "Executing" ||
+                current.LastCheckpoint != "StagingCleaned" ||
+                current.CheckpointAtUtc is null ||
+                current.PreviousRestoreHistoryId is null or < 0 ||
+                current.SelectedBackupSetGuid is null ||
+                current.SelectedBackupSetGuid == Guid.Empty ||
+                current.RecoveryBackupId is null ||
+                current.RecoveryBackupId == Guid.Empty ||
+                current.RecoveryBackupId ==
+                    current.BackupHistoryId ||
+                current.RecoveryPackageSizeBytes is null or <= 0 ||
+                string.IsNullOrWhiteSpace(
+                    current.RecoveryPackageSha256) ||
+                current.RecoveryPackageSha256.Length != 64 ||
+                !current.RecoveryPackageSha256.All(Uri.IsHexDigit) ||
+                current.FailureStage is not null ||
+                current.FailedAtUtc.HasValue)
+            {
+                throw new InvalidOperationException(
+                    "Invalid catalog reconciliation checkpoint.");
+            }
+
+            var now = DateTime.UtcNow;
+
+            if (now < current.CheckpointAtUtc.Value)
+            {
+                throw new InvalidOperationException(
+                    "Catalog reconciliation timestamp is invalid.");
+            }
+
+            var updated = current with
+            {
+                LastCheckpoint = "CatalogReconciled",
+                CheckpointAtUtc = now,
+                UpdatedAtUtc = now
+            };
+
+            var path = GetPath(current.OperationId);
+
+            var temporary =
+                path + "." +
+                Guid.NewGuid().ToString("N") +
+                ".tmp";
+
+            WriteFile(temporary, updated);
+
+            File.Move(
+                temporary,
+                path,
+                overwrite: true);
+
+            if (Inspect() != updated)
+            {
+                throw new InvalidDataException(
+                    "Catalog reconciliation checkpoint " +
+                    "could not be verified.");
+            }
+        }
+    }
+
     public void MarkCompleted(Guid operationId)
     {
         lock (_sync)
@@ -471,13 +545,22 @@ public sealed class OfflineRestoreJournal
                 current.State != "Executing" ||
                 current.SelectedBackupSetGuid is null ||
                 current.SelectedBackupSetGuid == Guid.Empty ||
-                current.LastCheckpoint != "StagingCleaned" ||
+                current.LastCheckpoint != "CatalogReconciled" ||
                 current.CheckpointAtUtc is null ||
-                current.PreviousRestoreHistoryId is null)
+                current.PreviousRestoreHistoryId is null or < 0 ||
+                current.FailureStage is not null ||
+                current.FailedAtUtc.HasValue ||
+                current.RecoveryBackupId is null ||
+                current.RecoveryBackupId == Guid.Empty ||
+                current.RecoveryBackupId == current.BackupHistoryId ||
+                current.RecoveryPackageSizeBytes is null or <= 0 ||
+                string.IsNullOrWhiteSpace(current.RecoveryPackageSha256) ||
+                current.RecoveryPackageSha256.Length != 64 ||
+                !current.RecoveryPackageSha256.All(Uri.IsHexDigit))
             {
                 throw new InvalidOperationException(
-                    "Restore completion requires verified " +
-                    "database restoration and staging cleanup.");
+                    "Restore completion requires verified database " +
+                    "restoration, staging cleanup and catalog reconciliation.");
             }
 
             Transition(

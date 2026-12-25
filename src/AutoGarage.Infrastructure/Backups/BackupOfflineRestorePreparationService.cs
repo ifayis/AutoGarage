@@ -170,7 +170,7 @@ public sealed class BackupOfflineRestorePreparationService
 
             failureStage = "RecoveryBackupCreation";
 
-            await CreateRecoveryBackupAsync(
+            var recoveryRecord = await CreateRecoveryBackupAsync(
                 operation.OperationId,
                 backupId,
                 cancellationToken);
@@ -261,6 +261,16 @@ public sealed class BackupOfflineRestorePreparationService
                         "Verified SQL backup set identity is missing.");
                 }
 
+                failureStage = "RestoreCatalogSnapshotCapture";
+
+                var catalogSnapshot =
+                    await CaptureRestoreCatalogAsync(
+                        recoveryRecord,
+                        backupId,
+                        selectedBackupSetGuid,
+                        verification.PackageSha256,
+                        cancellationToken);
+
                 cancellationToken.ThrowIfCancellationRequested();
 
                 failureStage = "RestoreHistoryBaseline";
@@ -299,6 +309,49 @@ public sealed class BackupOfflineRestorePreparationService
                     throw new InvalidOperationException(
                         "Persisted SQL backup identity verification failed. " +
                         "Database restoration is blocked.");
+                }
+
+                failureStage = "RestoreCatalogSnapshotRevalidation";
+
+                if (executingRecord.RecoveryBackupId
+                        is not Guid executingRecoveryId ||
+                    executingRecoveryId == Guid.Empty ||
+                    executingRecoveryId != recoveryRecord.RecoveryBackupId ||
+                    executingRecord.RecoveryPackageSizeBytes !=
+                        recoveryRecord.RecoveryPackageSizeBytes ||
+                    !string.Equals(
+                        executingRecord.RecoveryPackageSha256,
+                        recoveryRecord.RecoveryPackageSha256,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException(
+                        "Recovery evidence changed before SQL restoration.");
+                }
+
+                var currentServerName =
+                    await _connectionFactory.GetVerifiedServerIdentityAsync(
+                        cancellationToken);
+
+                var persistedSnapshot =
+                    RestoreCatalogSnapshotStore.ReadVerified(
+                        operation.OperationId,
+                        currentServerName,
+                        _connectionFactory.DatabaseName,
+                        backupId,
+                        executingRecoveryId,
+                        selectedBackupSetGuid);
+
+                if (persistedSnapshot != catalogSnapshot)
+                {
+                    throw new InvalidDataException(
+                        "Protected catalog snapshot changed before " +
+                        "SQL restoration.");
+                }
+
+                if (_journal.Inspect() != executingRecord)
+                {
+                    throw new InvalidDataException(
+                        "Restore journal changed during snapshot revalidation.");
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -401,7 +454,134 @@ public sealed class BackupOfflineRestorePreparationService
         }
     }
 
-    private async Task CreateRecoveryBackupAsync(
+    private async Task<RestoreCatalogSnapshot>
+    CaptureRestoreCatalogAsync(
+        OfflineRestoreRecord recoveryRecord,
+        Guid selectedBackupId,
+        Guid selectedBackupSetGuid,
+        string verifiedSelectedChecksum,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(recoveryRecord);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (recoveryRecord.OperationId == Guid.Empty ||
+            selectedBackupId == Guid.Empty ||
+            selectedBackupSetGuid == Guid.Empty ||
+            recoveryRecord.BackupHistoryId != selectedBackupId ||
+            recoveryRecord.RecoveryBackupId is not Guid recoveryId ||
+            recoveryId == Guid.Empty ||
+            recoveryId == selectedBackupId ||
+            recoveryRecord.State != "Preparing" ||
+            recoveryRecord.SelectedBackupSetGuid.HasValue ||
+            recoveryRecord.FailureStage is not null ||
+            recoveryRecord.FailedAtUtc.HasValue ||
+            recoveryRecord.TargetDatabase !=
+                _connectionFactory.DatabaseName)
+        {
+            throw new InvalidDataException(
+                "Invalid restore journal for catalog capture.");
+        }
+
+        if (_connectionFactory.DatabaseName is not (
+                "AutoGarage_BackupTests" or
+                "AutoGarage_RestoreTests"))
+        {
+            throw new InvalidOperationException(
+                "Production database restoration is disabled.");
+        }
+
+        if (Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_OFFLINE_RESTORE_MODE") != "1" ||
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_ISOLATED_RESTORE_TEST") != "1")
+        {
+            throw new InvalidOperationException(
+                "Isolated offline restore permissions are required.");
+        }
+
+        var current = _journal.Inspect()
+            ?? throw new InvalidOperationException(
+                "Restore journal is missing during catalog capture.");
+
+        if (current != recoveryRecord)
+        {
+            throw new InvalidDataException(
+                "Restore journal changed before catalog capture.");
+        }
+
+        var verifiedServerName =
+            await _connectionFactory.GetVerifiedServerIdentityAsync(
+                cancellationToken);
+
+        var selected = await _catalog.GetByIdAsync(
+            selectedBackupId,
+            cancellationToken)
+            ?? throw new InvalidDataException(
+                "Selected backup catalog record is missing.");
+
+        var recovery = await _catalog.GetByIdAsync(
+            recoveryId,
+            cancellationToken)
+            ?? throw new InvalidDataException(
+                "Recovery backup catalog record is missing.");
+
+        var snapshot = RestoreCatalogSnapshot.Create(
+            recoveryRecord,
+            selected,
+            recovery,
+            verifiedServerName,
+            _connectionFactory.DatabaseName,
+            selectedBackupSetGuid,
+            verifiedSelectedChecksum);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_journal.Inspect() != recoveryRecord)
+        {
+            throw new InvalidDataException(
+                "Restore journal changed during catalog capture.");
+        }
+
+        RestoreCatalogSnapshotStore.SaveVerified(snapshot);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var latestSelected = await _catalog.GetByIdAsync(
+            selectedBackupId,
+            cancellationToken)
+            ?? throw new InvalidDataException(
+                "Selected backup disappeared after catalog capture.");
+
+        var latestRecovery = await _catalog.GetByIdAsync(
+            recoveryId,
+            cancellationToken)
+            ?? throw new InvalidDataException(
+                "Recovery backup disappeared after catalog capture.");
+
+        var latestSnapshot = RestoreCatalogSnapshot.Create(
+            recoveryRecord,
+            latestSelected,
+            latestRecovery,
+            verifiedServerName,
+            _connectionFactory.DatabaseName,
+            selectedBackupSetGuid,
+            verifiedSelectedChecksum);
+
+        if (latestSnapshot.Selected != snapshot.Selected ||
+            latestSnapshot.Recovery != snapshot.Recovery ||
+            _journal.Inspect() != recoveryRecord)
+        {
+            throw new InvalidDataException(
+                "Backup catalog or restore journal changed " +
+                "during snapshot persistence.");
+        }
+
+        return snapshot;
+    }
+
+    private async Task<OfflineRestoreRecord> CreateRecoveryBackupAsync(
         Guid operationId,
         Guid selectedBackupId,
         CancellationToken cancellationToken)
@@ -540,5 +720,6 @@ public sealed class BackupOfflineRestorePreparationService
                 "Persisted recovery evidence does not match " +
                 "the verified recovery backup.");
         }
+        return recorded;
     }
 }

@@ -51,6 +51,18 @@ var isCompleteVerifiedTest =
     args[4] == "--confirm" &&
     args[5] == "AutoGarage_RestoreTests";
 
+Guid inspectionOperationId = Guid.Empty;
+
+var isInspectRestoreCatalogTest =
+    args.Length == 6 &&
+    args[0] == "--inspect-restore-catalog-test" &&
+    Guid.TryParse(args[1], out inspectionOperationId) &&
+    inspectionOperationId != Guid.Empty &&
+    args[2] == "--config" &&
+    Path.IsPathFullyQualified(args[3]) &&
+    args[4] == "--confirm" &&
+    args[5] == "AutoGarage_RestoreTests";
+
 Guid archiveOperationId = Guid.Empty;
 
 var isArchiveCompletedTest =
@@ -80,11 +92,16 @@ var isTestRestore =
 if (!isPreflight &&
     !isOtherCommand &&
     !isRecoveryEvidence &&
+    !isInspectRestoreCatalogTest &&
     !isArchiveCompletedTest &&
     !isCompleteVerifiedTest &&
     !isTestRestore)
 {
     Console.WriteLine("Usage:");
+    Console.WriteLine(
+    "  AutoGarage.Restore --inspect-restore-catalog-test " +
+    "<OperationId> --config <API-appsettings.json> " +
+    "--confirm AutoGarage_RestoreTests");
     Console.WriteLine(
     "  AutoGarage.Restore --complete-verified-test " +
     "<OperationId> --config <API-appsettings.json> " +
@@ -129,6 +146,7 @@ try
     var configPath = Path.GetFullPath(
         isPreflight ||
         isTestRestore ||
+        isInspectRestoreCatalogTest ||
         isArchiveCompletedTest ||
         isCompleteVerifiedTest
             ? args[3]
@@ -346,8 +364,110 @@ try
         return 0;
     }
 
+    if (isInspectRestoreCatalogTest)
+    {
+        if (environment != "Development" ||
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_ISOLATED_RESTORE_TEST") != "1" ||
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_OFFLINE_RESTORE_MODE") == "1" ||
+            startupConnectionFactory.DatabaseName !=
+                "AutoGarage_RestoreTests" ||
+            !string.Equals(
+                options.RootDirectory,
+                @"C:\AutoGarage-RestoreTestStorage",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Catalog inspection requires the approved " +
+                "isolated restore environment.");
+        }
+    }
+
     using var runtimeLock =
         AutoGarageRuntimeLock.Acquire(options);
+
+    if (isInspectRestoreCatalogTest)
+    {
+        using var inspectionProvider =
+            OfflineRestoreServices.Create(
+                configuration,
+                options);
+
+        using var inspectionScope =
+            inspectionProvider.CreateScope();
+
+        var evidence = await PostRestoreEvidenceInspector
+            .InspectTestAsync(
+                inspectionScope.ServiceProvider,
+                inspectionOperationId,
+                environment,
+                CancellationToken.None);
+
+        Console.WriteLine();
+        Console.WriteLine(
+            "===== POST-RESTORE CATALOG ASSESSMENT =====");
+
+        Console.WriteLine(
+            $"Operation ID: {evidence.OperationId}");
+
+        Console.WriteLine(
+            $"Selected backup ID: {evidence.SelectedBackupId}");
+
+        Console.WriteLine(
+            $"Recovery backup ID: {evidence.RecoveryBackupId}");
+
+        Console.WriteLine(
+            $"Selected finding: {evidence.SelectedFinding}");
+
+        Console.WriteLine(
+            $"Recovery finding: {evidence.RecoveryFinding}");
+
+        Console.WriteLine(
+            $"Selected package bytes: " +
+            $"{evidence.SelectedPackageBytes}");
+
+        Console.WriteLine(
+            $"Recovery package bytes: " +
+            $"{evidence.RecoveryPackageBytes}");
+
+        Console.WriteLine(
+            $"Selected package authenticated: " +
+            $"{evidence.SelectedPackageAuthenticated}");
+
+        Console.WriteLine(
+            $"Selected catalog checksum matched: " +
+            $"{evidence.SelectedCatalogChecksumMatched}");
+
+        Console.WriteLine(
+            $"Recovery package authenticated: " +
+            $"{evidence.RecoveryPackageAuthenticated}");
+
+        Console.WriteLine(
+            $"Recovery archive checksum matched: " +
+            $"{evidence.RecoveryArchiveChecksumMatched}");
+
+        Console.WriteLine(
+            $"Requires review: {evidence.RequiresReview}");
+
+        Console.WriteLine();
+
+        Console.WriteLine(
+            "Read-only catalog inspection completed.");
+
+        Console.WriteLine(
+            "No catalog repair or database restoration was executed.");
+
+        if (evidence.RequiresReview)
+        {
+            Console.WriteLine(
+                "Catalog reconciliation requires further review.");
+
+            return 12;
+        }
+
+        return 0;
+    }
 
     if (args[0] == "--review-interrupted")
     {

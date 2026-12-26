@@ -6,6 +6,7 @@ import {
 
 import LoginPage from "../features/auth/LoginPage";
 import DashboardPage from "../features/dashboard/DashboardPage";
+import CatalogPage from "../features/catalog/CatalogPage";
 
 import ProtectedRoute from "./ProtectedRoute";
 import MainLayout from "../layouts/MainLayout";
@@ -14,24 +15,49 @@ import PagePlaceholder from "../components/common/PagePlaceholder";
 
 import { navigationPages } from "../constants/navigation";
 
+const implementedRoutes = [
+  "/dashboard",
+  "/categories",
+  "/products",
+];
+
 function AppRoutes() {
   return (
     <Routes>
-      {/* Public routes */}
-
       <Route path="/login" element={<LoginPage />} />
-
-      {/* Protected routes */}
 
       <Route element={<ProtectedRoute />}>
         <Route element={<MainLayout />}>
+
           <Route
             path="/dashboard"
             element={<DashboardPage />}
           />
 
+          <Route
+            path="/categories"
+            element={
+              <CatalogPage
+                key="categories"
+                kind="categories"
+              />
+            }
+          />
+
+          <Route
+            path="/products"
+            element={
+              <CatalogPage
+                key="products"
+                kind="products"
+              />
+            }
+          />
+
           {navigationPages
-            .filter((page) => page.path !== "/dashboard")
+            .filter(
+              (page) => !implementedRoutes.includes(page.path)
+            )
             .map((page) => (
               <Route
                 key={page.path}
@@ -41,10 +67,9 @@ function AppRoutes() {
                 }
               />
             ))}
+
         </Route>
       </Route>
-
-      {/* Default navigation */}
 
       <Route
         path="*"

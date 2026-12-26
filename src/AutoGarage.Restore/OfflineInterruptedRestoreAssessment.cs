@@ -1,6 +1,8 @@
 ﻿using AutoGarage.Infrastructure.Backups.Options;
 using AutoGarage.Infrastructure.Backups.Restore;
 using AutoGarage.Infrastructure.Backups.SqlServer;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AutoGarage.Restore;
 
@@ -210,12 +212,14 @@ internal static class OfflineInterruptedRestoreAssessment
     }
 
     public static async Task CompleteVerifiedTestAsync(
-    BackupStorageOptions options,
-    SqlBackupConnectionFactory connectionFactory,
-    Guid operationId,
-    string environment,
-    CancellationToken cancellationToken = default)
+        IConfiguration configuration,
+        BackupStorageOptions options,
+        SqlBackupConnectionFactory connectionFactory,
+        Guid operationId,
+        string environment,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(connectionFactory);
 
@@ -266,7 +270,7 @@ internal static class OfflineInterruptedRestoreAssessment
 
         if (record.OperationId != operationId ||
             record.State != "Executing" ||
-            record.LastCheckpoint != "StagingCleaned" ||
+            record.LastCheckpoint != "CatalogReconciled" ||
             record.FailureStage is not null ||
             record.FailedAtUtc.HasValue ||
             !string.Equals(
@@ -349,7 +353,20 @@ internal static class OfflineInterruptedRestoreAssessment
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        journal.MarkCompleted(operationId);
+        using var completionProvider =
+            OfflineRestoreServices.Create(
+                configuration,
+                options);
+
+        using var completionScope =
+            completionProvider.CreateScope();
+
+        await PostRestoreEvidenceInspector
+            .CompleteReconciledTestAsync(
+                completionScope.ServiceProvider,
+                record,
+                environment,
+                cancellationToken);
 
         var completed = journal.Inspect()
             ?? throw new InvalidOperationException(
@@ -357,7 +374,7 @@ internal static class OfflineInterruptedRestoreAssessment
 
         if (completed.OperationId != operationId ||
             completed.State != "Completed" ||
-            completed.LastCheckpoint != "StagingCleaned" ||
+            completed.LastCheckpoint != "CatalogReconciled" ||
             completed.SelectedBackupSetGuid != selectedBackupSetGuid ||
             completed.BackupHistoryId != record.BackupHistoryId ||
             completed.RecoveryBackupId != record.RecoveryBackupId ||
@@ -412,7 +429,8 @@ internal static class OfflineInterruptedRestoreAssessment
             "RestoreCommandPending" or
             "RestoreCommandReturned" or
             "DatabaseVerified" or
-            "StagingCleaned"))
+            "StagingCleaned" or
+            "CatalogReconciled"))
         {
             throw new InvalidDataException(
                 "Unknown restore execution checkpoint.");
@@ -495,11 +513,13 @@ internal static class OfflineInterruptedRestoreAssessment
                 "An unrelated SQL staging file exists.");
         }
 
-        if (record.LastCheckpoint == "StagingCleaned")
+        if (record.LastCheckpoint is
+            "StagingCleaned" or
+            "CatalogReconciled")
         {
             throw new InvalidDataException(
-                "The staging directory conflicts with " +
-                "the recorded cleanup checkpoint.");
+                "Unexpected plaintext staging content exists " +
+                "after verified staging cleanup.");
         }
 
         Console.Error.WriteLine(

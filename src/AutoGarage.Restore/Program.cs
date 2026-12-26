@@ -325,7 +325,13 @@ try
 
                 "StagingCleaned" =>
                     "Staging cleanup passed. " +
-                    "Journal completion requires review.",
+                    "Catalog reconciliation has not been confirmed. " +
+                    "Do not complete or retry database restoration.",
+
+                "CatalogReconciled" =>
+                    "Catalog reconciliation was recorded. " +
+                    "Controlled completion requires independent " +
+                    "verification of the database, packages and catalog.",
 
                 _ =>
                     "Restore preparation or execution was interrupted. " +
@@ -482,6 +488,7 @@ try
     {
         await OfflineInterruptedRestoreAssessment
             .CompleteVerifiedTestAsync(
+                configuration,
                 options,
                 startupConnectionFactory,
                 completionOperationId,

@@ -341,6 +341,351 @@ public static class PostRestoreEvidenceInspector
         }
     }
 
+    public static async Task CompleteReconciledTestAsync(
+    IServiceProvider services,
+    OfflineRestoreRecord expectedRecord,
+    string environment,
+    CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(expectedRecord);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(
+                "Controlled completion requires Windows.");
+        }
+
+        if (environment != "Development" ||
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_ISOLATED_RESTORE_TEST") != "1" ||
+            Environment.GetEnvironmentVariable(
+                "AUTOGARAGE_OFFLINE_RESTORE_MODE") == "1")
+        {
+            throw new InvalidOperationException(
+                "Controlled completion requires isolated " +
+                "Development inspection mode.");
+        }
+
+        var options = services
+            .GetRequiredService<BackupStorageOptions>();
+
+        var factory = services
+            .GetRequiredService<SqlBackupConnectionFactory>();
+
+        if (factory.DatabaseName != ExpectedDatabase ||
+            expectedRecord.TargetDatabase != ExpectedDatabase ||
+            !string.Equals(
+                Path.TrimEndingDirectorySeparator(
+                    Path.GetFullPath(options.RootDirectory)),
+                ExpectedRoot,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Unexpected controlled completion configuration.");
+        }
+
+        if (expectedRecord.OperationId == Guid.Empty ||
+            expectedRecord.BackupHistoryId == Guid.Empty ||
+            expectedRecord.State != "Executing" ||
+            expectedRecord.LastCheckpoint != "CatalogReconciled" ||
+            expectedRecord.CheckpointAtUtc is null ||
+            expectedRecord.PreviousRestoreHistoryId is null or < 0 ||
+            expectedRecord.FailureStage is not null ||
+            expectedRecord.FailedAtUtc.HasValue ||
+            expectedRecord.SelectedBackupSetGuid
+                is not Guid backupSetGuid ||
+            backupSetGuid == Guid.Empty ||
+            expectedRecord.RecoveryBackupId
+                is not Guid recoveryId ||
+            recoveryId == Guid.Empty ||
+            recoveryId == expectedRecord.BackupHistoryId)
+        {
+            throw new InvalidDataException(
+                "Restore journal is not eligible for " +
+                "reconciled completion.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var mutex =
+            await SqlBackupCrossProcessLock.AcquireAsync(
+                cancellationToken);
+
+        var journal = services
+            .GetRequiredService<OfflineRestoreJournal>();
+
+        if (journal.Inspect() != expectedRecord)
+        {
+            throw new InvalidOperationException(
+                "Restore journal changed before completion.");
+        }
+
+        ValidateDirectory(options.RootDirectory);
+        ValidateDirectory(options.CatalogDirectory);
+        ValidateDirectory(options.PackageDirectory);
+        ValidateDirectory(options.SqlStagingDirectory);
+
+        if (Directory.EnumerateFileSystemEntries(
+                options.SqlStagingDirectory).Any())
+        {
+            throw new InvalidOperationException(
+                "SQL staging must be empty before completion.");
+        }
+
+        var recoveryDirectory = Path.Combine(
+            options.CatalogDirectory,
+            "Recovery");
+
+        ValidateDirectory(recoveryDirectory);
+
+        var sqlJournal = new SqlBackupRecoveryJournal(
+            recoveryDirectory);
+
+        var entries = sqlJournal.Inspect();
+
+        if (entries.Any(x =>
+                x.State is not (
+                    SqlBackupJournalState.Finalized or
+                    SqlBackupJournalState.Resolved)))
+        {
+            throw new InvalidOperationException(
+                "Unresolved SQL backup journal detected.");
+        }
+
+        ValidateFinalizedJournal(
+            entries,
+            expectedRecord.BackupHistoryId);
+
+        ValidateFinalizedJournal(
+            entries,
+            recoveryId);
+
+        var context = services
+            .GetRequiredService<AutoGarageDbContext>();
+
+        var catalog = services
+            .GetRequiredService<IBackupCatalogService>();
+
+        var storage = services
+            .GetRequiredService<IBackupStorageService>();
+
+        var integrity = services
+            .GetRequiredService<BackupFileIntegrityService>();
+
+        var encryption = services
+            .GetRequiredService<IBackupEncryptionService>();
+
+        var connection = context.Database.GetDbConnection()
+            as SqlConnection
+            ?? throw new InvalidOperationException(
+                "SQL Server connection is required.");
+
+        if (connection.Database != ExpectedDatabase)
+        {
+            throw new InvalidOperationException(
+                "Unexpected completion database.");
+        }
+
+        await context.Database.OpenConnectionAsync(
+            cancellationToken);
+
+        try
+        {
+            if (connection.Database != ExpectedDatabase)
+            {
+                throw new InvalidOperationException(
+                    "Unexpected connected database.");
+            }
+
+            var serverName =
+                await factory.VerifyServerIdentityAsync(
+                    connection,
+                    cancellationToken);
+
+            var snapshot =
+                RestoreCatalogSnapshotStore.ReadVerified(
+                    expectedRecord.OperationId,
+                    serverName,
+                    ExpectedDatabase,
+                    expectedRecord.BackupHistoryId,
+                    recoveryId,
+                    backupSetGuid);
+
+            var selectedEntry = snapshot.Selected
+                ?? throw new InvalidDataException(
+                    "Selected snapshot entry is missing.");
+
+            var recoveryEntry = snapshot.Recovery
+                ?? throw new InvalidDataException(
+                    "Recovery snapshot entry is missing.");
+
+            if (snapshot.CapturedAtUtc <
+                    expectedRecord.CreatedAtUtc ||
+                snapshot.CapturedAtUtc >
+                    expectedRecord.CheckpointAtUtc.Value ||
+                recoveryEntry.FileSizeBytes !=
+                    expectedRecord.RecoveryPackageSizeBytes ||
+                !string.Equals(
+                    recoveryEntry.Sha256Checksum,
+                    expectedRecord.RecoveryPackageSha256,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException(
+                    "Snapshot and restore journal evidence conflict.");
+            }
+
+            var selected = await catalog.GetByIdAsync(
+                expectedRecord.BackupHistoryId,
+                cancellationToken)
+                ?? throw new InvalidDataException(
+                    "Reconciled selected history is missing.");
+
+            var recovery = await catalog.GetByIdAsync(
+                recoveryId,
+                cancellationToken)
+                ?? throw new InvalidDataException(
+                    "Reconciled recovery history is missing.");
+
+            var actualSelected =
+                RestoreCatalogSnapshot.CaptureEntry(
+                    selected,
+                    ExpectedDatabase,
+                    isRecovery: false);
+
+            var actualRecovery =
+                RestoreCatalogSnapshot.CaptureEntry(
+                    recovery,
+                    ExpectedDatabase,
+                    isRecovery: true);
+
+            if (actualSelected != selectedEntry ||
+                actualRecovery != recoveryEntry)
+            {
+                throw new InvalidDataException(
+                    "Catalog metadata conflicts with the " +
+                    "protected restore snapshot.");
+            }
+
+            await InspectPackageAsync(
+                storage,
+                integrity,
+                encryption,
+                selectedEntry.BackupHistoryId,
+                selectedEntry.FileSizeBytes,
+                selectedEntry.Sha256Checksum,
+                cancellationToken);
+
+            await InspectPackageAsync(
+                storage,
+                integrity,
+                encryption,
+                recoveryEntry.BackupHistoryId,
+                recoveryEntry.FileSizeBytes,
+                recoveryEntry.Sha256Checksum,
+                cancellationToken);
+
+            var verification =
+                new PostRestoreVerificationService(factory);
+
+            await verification.VerifyAsync(
+                expectedRecord.PreviousRestoreHistoryId.Value,
+                backupSetGuid,
+                cancellationToken);
+
+            var latestSelected = await catalog.GetByIdAsync(
+                selectedEntry.BackupHistoryId,
+                cancellationToken)
+                ?? throw new InvalidDataException(
+                    "Selected history disappeared.");
+
+            var latestRecovery = await catalog.GetByIdAsync(
+                recoveryEntry.BackupHistoryId,
+                cancellationToken)
+                ?? throw new InvalidDataException(
+                    "Recovery history disappeared.");
+
+            if (RestoreCatalogSnapshot.CaptureEntry(
+                    latestSelected,
+                    ExpectedDatabase,
+                    isRecovery: false) != selectedEntry ||
+                RestoreCatalogSnapshot.CaptureEntry(
+                    latestRecovery,
+                    ExpectedDatabase,
+                    isRecovery: true) != recoveryEntry)
+            {
+                throw new InvalidDataException(
+                    "Catalog metadata changed during completion.");
+            }
+
+            var latestSnapshot =
+                RestoreCatalogSnapshotStore.ReadVerified(
+                    expectedRecord.OperationId,
+                    serverName,
+                    ExpectedDatabase,
+                    expectedRecord.BackupHistoryId,
+                    recoveryId,
+                    backupSetGuid);
+
+            if (latestSnapshot != snapshot)
+            {
+                throw new InvalidDataException(
+                    "Protected restore snapshot changed.");
+            }
+
+            var latestEntries = sqlJournal.Inspect();
+
+            if (!entries.OrderBy(x => x.OperationId)
+                    .SequenceEqual(
+                        latestEntries.OrderBy(x => x.OperationId)))
+            {
+                throw new InvalidDataException(
+                    "SQL backup journal changed during completion.");
+            }
+
+            ValidateDirectory(options.SqlStagingDirectory);
+
+            if (Directory.EnumerateFileSystemEntries(
+                    options.SqlStagingDirectory).Any())
+            {
+                throw new InvalidOperationException(
+                    "SQL staging changed during completion.");
+            }
+
+            if (journal.Inspect() != expectedRecord)
+            {
+                throw new InvalidOperationException(
+                    "Restore journal changed during completion.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            journal.MarkCompleted(expectedRecord.OperationId);
+
+            var completed = journal.Inspect()
+                ?? throw new InvalidOperationException(
+                    "Completed restore journal is missing.");
+
+            if (completed.State != "Completed" ||
+                completed.LastCheckpoint != "CatalogReconciled" ||
+                completed.OperationId != expectedRecord.OperationId ||
+                completed.BackupHistoryId !=
+                    expectedRecord.BackupHistoryId ||
+                completed.RecoveryBackupId != recoveryId ||
+                completed.SelectedBackupSetGuid != backupSetGuid ||
+                completed.PreviousRestoreHistoryId !=
+                    expectedRecord.PreviousRestoreHistoryId)
+            {
+                throw new InvalidDataException(
+                    "Completed restore evidence mismatch.");
+            }
+        }
+        finally
+        {
+            await context.Database.CloseConnectionAsync();
+        }
+    }
+
     private static async Task<OfflineRestoreRecord>
         ReadArchiveAsync(
             string directory,

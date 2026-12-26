@@ -98,7 +98,8 @@ public static class BackupWorkflowRegistration
                 sp.GetRequiredService<
                     SqlBackupPathValidator>(),
                 sp.GetRequiredService<
-                    Options.BackupStorageOptions>()));
+                    Options.BackupStorageOptions>(),
+                sp.GetRequiredService<SqlBackupConnectionFactory>()));
         return services;
     }
 

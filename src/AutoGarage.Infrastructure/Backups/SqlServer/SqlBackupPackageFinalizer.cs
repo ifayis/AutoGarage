@@ -13,6 +13,7 @@ namespace AutoGarage.Infrastructure.Backups.SqlServer;
 
 internal sealed class SqlBackupPackageFinalizer
 {
+    private readonly string _expectedDatabase;
     private readonly SqlBackupRecoveryJournal _journal;
     private readonly ISqlBackupTerminationGuard _terminationGuard;
     private readonly IBackupCatalogService _catalog;
@@ -34,8 +35,11 @@ internal sealed class SqlBackupPackageFinalizer
         IBackupEncryptionService encryption,
         BackupFileIntegrityService integrity,
         SqlBackupPathValidator paths,
-        BackupStorageOptions options)
+        BackupStorageOptions options,
+        SqlBackupConnectionFactory connectionFactory)
     {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        _expectedDatabase = connectionFactory.DatabaseName;
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _terminationGuard = terminationGuard ?? throw new ArgumentNullException(nameof(terminationGuard));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -49,6 +53,20 @@ internal sealed class SqlBackupPackageFinalizer
         _deletion = new SqlBackupHandleBoundDeletion(options.SqlStagingDirectory);
         _stagingInspector = new SqlStagingRecoveryInspector(options.SqlStagingDirectory);
         _recoveryGate = new SqlBackupRecoveryGate(_journal, _stagingInspector);
+    }
+
+    private string RequireDatabaseIdentity(string? journalDatabase, string? catalogDatabase)
+    {
+        if (string.IsNullOrWhiteSpace(journalDatabase) ||
+            journalDatabase.Length > 128 ||
+            !string.Equals(journalDatabase, _expectedDatabase, StringComparison.Ordinal) ||
+            (catalogDatabase is not null &&
+             !string.Equals(catalogDatabase, journalDatabase, StringComparison.Ordinal)))
+        {
+            throw new InvalidDataException("Backup database identity is missing or inconsistent.");
+        }
+
+        return journalDatabase;
     }
 
     internal async Task FinalizeAsync(
@@ -100,6 +118,8 @@ internal sealed class SqlBackupPackageFinalizer
             throw new InvalidOperationException(
                 "Completed journal ownership is missing, ambiguous, or blocked.");
 
+        var verifiedDatabase = RequireDatabaseIdentity(
+            matches[0].DatabaseName, history.DatabaseName);
         var operationId = matches[0].OperationId;
         var execution = _journal.ReadExecutionIdentity(operationId)
             ?? throw new InvalidOperationException(
@@ -154,6 +174,7 @@ internal sealed class SqlBackupPackageFinalizer
 
         _journal.MarkFinalized(operationId);
 
+        history.DatabaseName = verifiedDatabase;
         history.IsSuccessful = true;
         history.Status = BackupStatus.Completed.ToString();
         history.FailureCode = null;
@@ -397,6 +418,8 @@ internal sealed class SqlBackupPackageFinalizer
                 "A unique finalized journal record is required.");
         }
 
+        var verifiedDatabase = RequireDatabaseIdentity(
+            matches[0].DatabaseName, history.DatabaseName);
         var operationId = matches[0].OperationId;
 
         var execution = _journal.ReadExecutionIdentity(
@@ -458,6 +481,7 @@ internal sealed class SqlBackupPackageFinalizer
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        history.DatabaseName = verifiedDatabase;
         history.IsSuccessful = true;
         history.Status = BackupStatus.Completed.ToString();
         history.FailureCode = null;
@@ -509,7 +533,8 @@ internal sealed class SqlBackupPackageFinalizer
                 services.GetRequiredService<IBackupEncryptionService>(),
                 services.GetRequiredService<BackupFileIntegrityService>(),
                 services.GetRequiredService<SqlBackupPathValidator>(),
-                options);
+                options,
+                connectionFactory);
 
             await finalizer.ResolveFailedPackageCreationAsync(
                 Guid.Parse("e46ee002-4ef9-4fde-a7c6-10160db7eb90"));

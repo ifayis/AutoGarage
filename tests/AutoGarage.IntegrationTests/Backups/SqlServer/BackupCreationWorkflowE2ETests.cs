@@ -280,7 +280,7 @@ public sealed class BackupCreationWorkflowE2ETests
             encryption,
             integrity,
             paths,
-            options);
+            options, factory);
 
         var workflow = new BackupCreationWorkflow(
             packageCreation,
@@ -638,7 +638,7 @@ public sealed class BackupCreationWorkflowE2ETests
                             encryption,
                             integrity,
                             paths,
-                            options);
+                            options, factory);
 
                     await Assert.ThrowsAsync<InvalidDataException>(
                         () => rejectionFinalizer.ReconcileFinalizedAsync(
@@ -705,7 +705,7 @@ public sealed class BackupCreationWorkflowE2ETests
                         encryption,
                         integrity,
                         paths,
-                        options);
+                        options, factory);
 
                 await reconciliationFinalizer.ReconcileFinalizedAsync(
                     result.BackupHistoryId);
@@ -771,7 +771,7 @@ public sealed class BackupCreationWorkflowE2ETests
                         encryption,
                         integrity,
                         paths,
-                        options);
+                        options, factory);
 
                 await Assert.ThrowsAsync<InvalidOperationException>(
                     () => repeatFinalizer.ReconcileFinalizedAsync(

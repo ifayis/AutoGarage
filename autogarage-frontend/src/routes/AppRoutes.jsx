@@ -1,3 +1,7 @@
+import Finance, { financePages } from "../features/finance/Finance";
+import Sales from "../features/sales/Sales";
+import Checkout from "../features/sales/Checkout";
+import Records from "../features/records/Records";
 import Storage from "../features/inventory/Storage";
 import Inventory from "../features/inventory/Inventory";
 import { Routes, Route, Navigate } from "react-router-dom";
@@ -43,8 +47,42 @@ for (const { path, name } of navigationPages) {
   )
     inventoryRoutes.set(path, "balances");
 }
+const historyPaths = new Set([
+  "/sales",
+  "/sales/history",
+  ...navigationPages
+    .filter((p) => /^sales? history$|^all sales$/i.test(p.name))
+    .map((p) => p.path),
+]);
+const financeRoutes = new Map(financePages.map(([key]) => ["/" + key, key]));
+for (const { name, path } of navigationPages) {
+  const k = (name + " " + path).toLowerCase().replace(/[-_/]/g, " ");
+  if (
+    !/^\/(finance|expenses?|reports?|payables|receivables|accounts)(\/|-|$)/.test(
+      path,
+    )
+  )
+    continue;
+  const section = /expense categor/.test(k)
+    ? "expense-categories"
+    : /report/.test(k)
+      ? "reports"
+      : /receivable/.test(k)
+        ? "receivables"
+        : /payable/.test(k)
+          ? "payables"
+          : /expense/.test(k)
+            ? "expenses"
+            : "finance";
+  financeRoutes.set(path, section);
+}
 const implementedRoutes = [
+  ...financeRoutes.keys(),
+  "/sales/new",
+  ...historyPaths,
   ...inventoryRoutes.keys(),
+  "/customers",
+  "/vehicles",
   "/dashboard",
   "/categories",
   "/products",
@@ -67,6 +105,22 @@ export default function AppRoutes() {
             path="/products"
             element={<CatalogPage key="products" kind="products" />}
           />
+          <Route path="/customers" element={<Records key="customers" />} />
+          <Route
+            path="/vehicles"
+            element={<Records key="vehicles" vehicle />}
+          />
+          <Route path="/sales/new" element={<Checkout />} />
+          {Array.from(historyPaths, (path) => (
+            <Route key={path} path={path} element={<Sales />} />
+          ))}
+          {Array.from(financeRoutes, ([path, section]) => (
+            <Route
+              key={path}
+              path={path}
+              element={<Finance key={path} section={section} route={path} />}
+            />
+          ))}
           <Route path="/suppliers" element={<Suppliers />} />
           <Route path="/purchases" element={<Purchases />} />
           <Route path="/purchases/new" element={<NewPurchase />} />

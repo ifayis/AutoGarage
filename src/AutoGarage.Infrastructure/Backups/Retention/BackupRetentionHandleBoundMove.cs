@@ -27,6 +27,30 @@ internal sealed class BackupRetentionHandleBoundMove
             ?? throw new ArgumentNullException(nameof(paths));
     }
 
+    // Only called after the catalog transaction commits. Never unlink by path.
+    internal void PurgeCommitted(Guid id, SqlBackupWindowsFileIdentity expected, string sha256)
+    {
+        var path = _paths.GetQuarantinePath(id);
+        using var handle = CreateFileW(path, DeleteAccess | 0x80000000u, 0,
+            IntPtr.Zero, OpenExisting, FileFlagOpenReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (_identityReader.Read(handle) != expected)
+            throw new IOException("Quarantine identity changed.");
+        using var file = new FileStream(handle, FileAccess.Read);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+        if (!hash.Equals(sha256, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Quarantine checksum changed.");
+        var flag = Marshal.AllocHGlobal(4);
+        try
+        {
+            Marshal.WriteInt32(flag, 1);
+            // FileDispositionInfo
+            if (!SetFileInformationByHandle(handle, 4, flag, 4))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        finally { Marshal.FreeHGlobal(flag); }
+    }
+
     internal void MoveVerified(
         Guid backupId,
         SqlBackupWindowsFileIdentity expectedIdentity)

@@ -240,13 +240,30 @@ internal sealed class BackupSchedulerHostedService
             "Executing scheduled backup for occurrence {OccurrenceUtc}",
             occurrence);
 
-        await coordinator.ExecuteAsync(
+        var savedBackup = await coordinator.ExecuteAsync(
             run.BackupScheduledRunId,
             cancellationToken);
 
         _logger.LogInformation(
             "Scheduled backup completed for occurrence {OccurrenceUtc}",
             occurrence);
+
+        if (options.RetentionMode == "Off") return;
+        try
+        {
+            await using var fresh = _scopeFactory.CreateAsyncScope();
+            await fresh.ServiceProvider.GetRequiredService<Retention.ScheduledRetention>()
+                .RunAsync(run.BackupScheduledRunId, savedBackup.BackupHistoryId,
+                    options, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Backup {BackupId} completed. Retention stopped. Check journals and quarantine before retrying.", savedBackup.BackupHistoryId);
+        }
     }
 
     internal static bool ShouldExecuteOccurrence(

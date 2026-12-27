@@ -36,6 +36,7 @@ public static class BackupWorkflowRegistration
         });
 
         services.AddScoped<BackupRetentionExecutor>();
+        services.AddScoped<ScheduledRetention>();
         services.AddScoped<IBackupProtectionService, BackupProtectionService>();
         services.AddScoped<IBackupVerificationService, BackupVerificationService>();
         services.AddScoped<BackupRetentionRecoveryInspector>();

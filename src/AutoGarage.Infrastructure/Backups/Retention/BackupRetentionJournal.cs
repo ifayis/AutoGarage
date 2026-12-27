@@ -249,7 +249,14 @@ internal sealed class BackupRetentionJournal
     }
 
 
-    public BackupRetentionJournalRecord Prepare(Guid backupId)
+    public BackupRetentionJournalRecord Prepare(Guid backupId) =>
+        PrepareCore(backupId, false);
+
+    // Caller holds the engine lock and has reconciled all previous completions.
+    internal BackupRetentionJournalRecord PrepareScheduled(Guid backupId) =>
+        PrepareCore(backupId, true);
+
+    private BackupRetentionJournalRecord PrepareCore(Guid backupId, bool scheduled)
     {
         if (backupId == Guid.Empty)
         {
@@ -258,7 +265,7 @@ internal sealed class BackupRetentionJournal
                 nameof(backupId));
         }
 
-        if (Inspect().Count != 0)
+        if (Inspect().Any(x => !scheduled || x.State != "Completed" || x.BackupHistoryId == backupId))
         {
             throw new InvalidOperationException(
                 "An unresolved retention operation exists.");

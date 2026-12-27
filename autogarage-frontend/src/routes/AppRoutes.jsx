@@ -1,3 +1,4 @@
+import Admin, { adminPath } from "../features/admin/Admin";
 import Finance, { financePages } from "../features/finance/Finance";
 import Sales from "../features/sales/Sales";
 import Checkout from "../features/sales/Checkout";
@@ -76,7 +77,26 @@ for (const { name, path } of navigationPages) {
             : "finance";
   financeRoutes.set(path, section);
 }
+const adminRoutes = new Map([
+  ["/settings", "company"],
+  ["/backups", "backups"],
+  ...[
+    "company",
+    "invoice",
+    "system",
+    "vat",
+    "number-sequences",
+    "scheduling",
+    "retention",
+    "backup-history",
+  ].map((k) => ["/settings/" + k, k === "backup-history" ? "backups" : k]),
+]);
+for (const p of navigationPages) {
+  const section = adminPath(p);
+  if (section) adminRoutes.set(p.path, section);
+}
 const implementedRoutes = [
+  ...adminRoutes.keys(),
   ...financeRoutes.keys(),
   "/sales/new",
   ...historyPaths,
@@ -113,6 +133,13 @@ export default function AppRoutes() {
           <Route path="/sales/new" element={<Checkout />} />
           {Array.from(historyPaths, (path) => (
             <Route key={path} path={path} element={<Sales />} />
+          ))}
+          {Array.from(adminRoutes, ([path, section]) => (
+            <Route
+              key={path}
+              path={path}
+              element={<Admin key={path} section={section} />}
+            />
           ))}
           {Array.from(financeRoutes, ([path, section]) => (
             <Route

@@ -130,6 +130,7 @@ public sealed class SaleInvoiceRepository
         var invoiceSettings = await _context
             .InvoiceSettings
             .AsNoTracking()
+            .OrderBy(x => x.InvoiceSettingsId)
             .Select(x => new
             {
                 x.PrintCopies,

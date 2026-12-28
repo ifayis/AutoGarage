@@ -102,7 +102,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                     if (_invoice.DiscountAmount > 0m)
                     {
                         column.Item()
-                            .Text("")
+                            .Text("Line totals include VAT and the allocated discount. Labour is shown separately.")
                             .FontSize(_fontSize - 1);
                     }
 
@@ -135,7 +135,7 @@ internal sealed class SaleInvoiceDocument : IDocument
             column.Item()
                 .AlignCenter()
                 .Text(_invoice.InvoiceTitle)
-                .FontSize(_isA5 ? 14 : 17)
+                .FontSize(_isA5 ? 15 : 18)
                 .Bold();
 
             column.Item()
@@ -166,8 +166,8 @@ internal sealed class SaleInvoiceDocument : IDocument
             {
                 column.Item()
                     .AlignLeft()
-                    .Width(_isA5 ? 60 : 80)
-                    .Height(_isA5 ? 30 : 40)
+                    .Width(_isA5 ? 72 : 96)
+                    .Height(_isA5 ? 32 : 44)
                     .Image(_invoice.CompanyLogo)
                     .FitArea();
             }
@@ -267,7 +267,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                 {
                     text.Span("Invoice No: ").Bold();
 
-                    text.Span(_invoice.InvoiceNumber);
+                    text.Span(_invoice.InvoiceNumber).Bold();
                 });
 
             column.Item()
@@ -276,8 +276,8 @@ internal sealed class SaleInvoiceDocument : IDocument
                     text.Span("Date: ").Bold();
 
                     text.Span(
-                        InvoicePdfFormatting.Date(
-                            _invoice.SaleDate));
+                        _invoice.SaleDate.ToString(
+                            "dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture));
                 });
         });
     }
@@ -423,7 +423,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                 header.Cell()
                     .Element(HeaderCell)
                     .AlignRight()
-                    .Text("Amount");
+                    .Text("Line total");
             });
 
             foreach (var item in _invoice.Items
@@ -476,7 +476,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                     .AlignRight()
                     .Text(
                         InvoicePdfFormatting.Money(
-                            item.SubTotal + item.VATAmount));
+                            item.LineTotal));
             }
 
             table.Cell()
@@ -516,7 +516,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                 .Text(
                     InvoicePdfFormatting.Money(
                         _invoice.Items.Sum(
-                            x => x.SubTotal + x.VATAmount)));
+                            x => x.LineTotal)));
         });
     }
 
@@ -529,7 +529,12 @@ internal sealed class SaleInvoiceDocument : IDocument
             column.Spacing(1);
 
             column.Item()
-                .Text(item.ProductName);
+                .Text(item.ProductName).Bold();
+
+            if (item.DiscountAmount > 0m)
+                column.Item().Text("Discount: -" +
+                    InvoicePdfFormatting.Money(item.DiscountAmount))
+                    .FontSize(_fontSize - 1);
 
             if (_invoice.ShowProductCode &&
                 !string.IsNullOrWhiteSpace(
@@ -598,7 +603,7 @@ internal sealed class SaleInvoiceDocument : IDocument
 
             column.Item()
                 .AlignRight()
-                .Width(_isA5 ? 190 : 245)
+                .Width(_isA5 ? 200 : 255)
                 .Border(0.7f)
                 .BorderColor(BorderColor)
                 .Padding(_cellPadding)
@@ -612,7 +617,7 @@ internal sealed class SaleInvoiceDocument : IDocument
                     .Bold();
             }
 
-            if (!_invoice.IsCancelled)
+            if (_invoice.ShowPaymentDetails && !_invoice.IsCancelled)
             {
                 var paymentMethod =
                     string.IsNullOrWhiteSpace(
@@ -674,6 +679,16 @@ internal sealed class SaleInvoiceDocument : IDocument
                 "Grand Total",
                 _invoice.GrandTotal,
                 bold: true);
+
+            if (_invoice.ShowPaymentDetails && !_invoice.IsCancelled)
+            {
+                var status = _invoice.PaymentStatus == "PartiallyPaid"
+                    ? "Partially paid" : _invoice.PaymentStatus;
+                column.Item().PaddingTop(3).Text(
+                    (_invoice.UsesLivePaymentInformation ? "Payment: " : "Saved payment: ") + status);
+                AddTotalRow(column, "Paid", _invoice.AmountPaid);
+                AddTotalRow(column, "Balance due", _invoice.BalanceDue, bold: true);
+            }
         });
     }
 

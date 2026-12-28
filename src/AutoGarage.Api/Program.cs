@@ -1,4 +1,4 @@
-using AutoGarage.Api.Infrastructure;
+﻿using AutoGarage.Api.Infrastructure;
 using AutoGarage.Application.Features.Backups;
 using AutoGarage.Application.Features.Customers;
 using AutoGarage.Application.Features.Dashboard;
@@ -219,50 +219,28 @@ builder.Services
 builder.Services.AddStagedBackupWorkflow();
 builder.Services.AddSingleton<RestoreStartupGuard>();
 
-var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? throw new InvalidOperationException(
-        "JWT signing key is missing.");
-
-var jwtIssuer = builder.Configuration["Jwt:Issuer"]
-    ?? throw new InvalidOperationException(
-        "JWT issuer is missing.");
-
-var jwtAudience = builder.Configuration["Jwt:Audience"]
-    ?? throw new InvalidOperationException(
-        "JWT audience is missing.");
-
-if (Encoding.UTF8.GetByteCount(jwtKey) < 32)
-{
-    throw new InvalidOperationException(
-        "JWT signing key must contain at least 32 bytes.");
-}
-
+var administrator = new AdministratorScope(builder.Configuration, builder.Environment.EnvironmentName);
+builder.Services.AddSingleton(administrator);
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
-        options.TokenValidationParameters = new TokenValidationParameters
+        options.TokenValidationParameters = administrator.Validation();
+        options.Events = new JwtBearerEvents
         {
-            ValidateIssuer = true,
-            ValidIssuer = jwtIssuer,
-
-            ValidateAudience = true,
-            ValidAudience = jwtAudience,
-
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(jwtKey)),
-
-            ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(30),
-
-            NameClaimType = System.Security.Claims.ClaimTypes.Name,
-            RoleClaimType = System.Security.Claims.ClaimTypes.Role
+            OnTokenValidated = context =>
+            {
+                if (!administrator.Allows(context.Principal))
+                    context.Fail("Administrator identity required.");
+                return Task.CompletedTask;
+            }
         };
     });
 
 builder.Services.AddAuthorization(options =>
 {
+    options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser().RequireRole("Admin").Build();
     RestoreAuthorizationPolicy.Configure(
         options,
         builder.Configuration);
@@ -278,6 +256,9 @@ var app = builder.Build();
 var startupConnectionFactory =
     app.Services.GetRequiredService<
         SqlBackupConnectionFactory>();
+
+if (administrator.Database != startupConnectionFactory.DatabaseName)
+    throw new InvalidOperationException("Authentication database mismatch.");
 
 RestoreConfigurationGuard.Validate(
     backupStorageOptions,
@@ -403,6 +384,18 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+if (app.Environment.IsProduction())
+{
+    app.UseAutoGarageFrontend(Path.Combine(app.Environment.ContentRootPath, "wwwroot"));
+}
+else if (app.Environment.IsDevelopment() &&
+         Environment.GetEnvironmentVariable("AUTOGARAGE_PREVIEW_WEB") == "1")
+{
+    app.UseAutoGarageFrontend(Path.GetFullPath(
+        Path.Combine(app.Environment.ContentRootPath, "..", "..", "autogarage-frontend", "dist")));
+}
+
 
 if (app.Environment.IsDevelopment())
 {

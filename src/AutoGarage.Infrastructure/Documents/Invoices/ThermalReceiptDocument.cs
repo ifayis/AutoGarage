@@ -59,7 +59,7 @@ public sealed class ThermalReceiptDocument : IDocument
 
             page.Content().Column(column =>
             {
-                column.Spacing(4);
+                column.Spacing(3);
 
                 column.Item().Element(ComposeHeader);
 
@@ -93,8 +93,8 @@ public sealed class ThermalReceiptDocument : IDocument
             {
                 column.Item()
                     .AlignCenter()
-                    .Width(75)
-                    .Height(45)
+                    .Width(_paperSize == "80mm" ? 75 : 60)
+                    .Height(_paperSize == "80mm" ? 36 : 28)
                     .Image(_invoice.CompanyLogo)
                     .FitArea();
             }
@@ -211,13 +211,13 @@ public sealed class ThermalReceiptDocument : IDocument
             column.Spacing(2);
 
             column.Item()
-                .Text($"Invoice No: {_invoice.InvoiceNumber}");
+                .Text($"Invoice No: {_invoice.InvoiceNumber}").Bold();
 
             column.Item()
                 .Text(
                     $"Date: " +
-                    InvoicePdfFormatting.Date(
-                        _invoice.SaleDate));
+                    _invoice.SaleDate.ToString(
+                        "dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture));
 
             column.Item()
                 .Element(ComposeDivider);
@@ -251,7 +251,7 @@ public sealed class ThermalReceiptDocument : IDocument
 
                 row.ConstantItem(55)
                     .AlignRight()
-                    .Text("Amount")
+                    .Text("Line total")
                     .Bold();
             });
 
@@ -305,9 +305,12 @@ public sealed class ThermalReceiptDocument : IDocument
 
                         row.ConstantItem(55)
                             .AlignRight()
-                            .Text(Money(item.SubTotal + item.VATAmount))
+                            .Text(Money(item.LineTotal))
                             .Bold();
                     });
+
+                    if (item.DiscountAmount > 0m)
+                        itemColumn.Item().Text("Discount: -" + Money(item.DiscountAmount));
 
                     if (_invoice.ShowVAT)
                     {
@@ -370,6 +373,16 @@ public sealed class ThermalReceiptDocument : IDocument
                 _invoice.GrandTotal,
                 bold: true);
 
+            if (_invoice.ShowPaymentDetails && !_invoice.IsCancelled)
+            {
+                var status = _invoice.PaymentStatus == "PartiallyPaid"
+                    ? "Partially paid" : _invoice.PaymentStatus;
+                column.Item().PaddingTop(3).Text(
+                    (_invoice.UsesLivePaymentInformation ? "Payment: " : "Saved payment: ") + status);
+                AddAmount(column, "Paid", _invoice.AmountPaid);
+                AddAmount(column, "Balance due", _invoice.BalanceDue, bold: true);
+            }
+
             if (!string.IsNullOrWhiteSpace(
                     _invoice.AmountInWords))
             {
@@ -379,7 +392,7 @@ public sealed class ThermalReceiptDocument : IDocument
                     .Bold();
             }
 
-            if (!_invoice.IsCancelled)
+            if (_invoice.ShowPaymentDetails && !_invoice.IsCancelled)
             {
                 var paymentMethod =
                     string.IsNullOrWhiteSpace(

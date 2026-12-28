@@ -9,8 +9,9 @@ function useDashboard(range) {
   const [data, set] = useState({});
   useEffect(() => {
     const c = new AbortController();
+    const queue = queries(range).values();
     async function load() {
-      for (const [name, params] of queries(range)) {
+      for (const [name, params] of queue) {
         if (c.signal.aborted) return;
         try {
           const result = await api.get("/v1/dashboard/" + name, {
@@ -36,7 +37,7 @@ function useDashboard(range) {
         }
       }
     }
-    Promise.resolve().then(load);
+    Promise.resolve().then(() => Promise.all([load(), load()]));
     return () => c.abort();
   }, [range]);
   return data.range === range ? data : {};

@@ -150,7 +150,7 @@ function Details({ id, close, refresh }) {
               (data?.failureCode || "Review the package."),
           );
         mark(r.sha256Checksum);
-        tell("Package verified.");
+        tell("Backup verified.");
       } else {
         await api.patch(path + "/protection", { isProtected: true });
         tell("Protection request saved.");
@@ -177,6 +177,7 @@ function Details({ id, close, refresh }) {
           <dl className="grid gap-3 rounded-lg bg-slate-50 p-4 sm:grid-cols-2">
             {[
               ["Backup ID", id],
+              ["Database", r.databaseName || "Unavailable"],
               ["File", r.backupFileName],
               ["Type", types[r.backupType]],
               ["Status", statuses[r.status]],
@@ -206,7 +207,7 @@ function Details({ id, close, refresh }) {
                 disabled={busy}
                 onClick={() => act(true)}
               >
-                {busy ? "Working…" : "Verify package"}
+                {busy ? "Working…" : "Verify backup"}
               </button>
               {!r.isProtected && (
                 <button
@@ -219,14 +220,14 @@ function Details({ id, close, refresh }) {
               )}
             </div>
           )}
-          {eligible(r) && verified === r.sha256Checksum && !busy ? (
+          {import.meta.env.DEV && (eligible(r) && verified === r.sha256Checksum && !busy ? (
             <Authorization row={r} />
           ) : (
             <p className="text-muted">
               Test authorization requires a protected manual database-only
               package verified here. Database replacement remains offline.
             </p>
-          )}
+          ))}
         </div>
       )}
     </Dialog>
@@ -292,7 +293,7 @@ export default function Backups() {
       )
         lock(true);
       warn(e.response?.status === 503 && e.response.data?.message === "Backup creation is not enabled."
-        ? "Manual backups are disabled on the API host. Check Backups:EnableApiCreation, then restart the isolated API and reload this page."
+        ? "Manual backups are disabled on the API host. Check Backups:EnableApiCreation, then restart the API and reload this page."
         : e.response?.data?.error || problem(e));
     } finally {
       refresh();
@@ -316,7 +317,7 @@ export default function Backups() {
         </button>
       </div>
       <p className="text-sm text-muted">
-        Confirm the database in the API startup output before creating a backup.
+        Check the connected database before creating a backup.
         If a request times out, inspect history and server logs before retrying.
       </p>
       <Alert text={error || failure} />

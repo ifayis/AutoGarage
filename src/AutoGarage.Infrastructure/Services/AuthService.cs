@@ -2,7 +2,7 @@
 using AutoGarage.Application.Interfaces.Repositories;
 using AutoGarage.Application.Interfaces.Security;
 using AutoGarage.Application.Interfaces.Services;
-using Org.BouncyCastle.Crypto.Generators;
+using AutoGarage.Infrastructure.Security;
 
 namespace AutoGarage.Infrastructure.Services;
 
@@ -11,10 +11,14 @@ public sealed class AuthService : IAuthService
     private readonly IUserRepository _userRepository;
     private readonly IJwtTokenService _jwtTokenService;
 
+    private readonly AdministratorScope _administrator;
+
     public AuthService(
         IUserRepository userRepository,
-        IJwtTokenService jwtTokenService)
+        IJwtTokenService jwtTokenService,
+        AdministratorScope administrator)
     {
+        _administrator = administrator;
         _userRepository = userRepository;
         _jwtTokenService = jwtTokenService;
     }
@@ -40,7 +44,7 @@ public sealed class AuthService : IAuthService
             request.Password,
             user.PasswordHash);
 
-        if (!passwordIsValid)
+        if (!passwordIsValid || !_administrator.Allows(user))
         {
             return null;
         }

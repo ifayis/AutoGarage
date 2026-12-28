@@ -335,7 +335,7 @@ function FirstSetup({ done }) {
     <p>Automatic backups and missed runs will be off. The initial time is 21:00 in Oman. Review retention after saving.</p>
     <Alert text={error} />
     <button className={blue} disabled={busy || locked} onClick={() => {
-      if (window.confirm("Initialize settings on the connected test database? Confirm AutoGarage_RestoreTests in the API terminal first."))
+      if (window.confirm(import.meta.env.DEV ? "Initialize settings on the connected test database? Confirm AutoGarage_RestoreTests in the API terminal first." : "Initialize backup settings for the connected database? Automatic backups will remain off."))
         run(async () => {
           await initializeSchedule(api);
           done("Setup submitted. Check Schedule and Retention.");

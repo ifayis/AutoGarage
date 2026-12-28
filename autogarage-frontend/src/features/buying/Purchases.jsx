@@ -129,7 +129,7 @@ function Detail({ id, close, refresh }) {
             <Table
               rows={d.payments}
               cols={[
-                ["Oman time", (r) => stamp(r.paidAt)],
+                ["Date & time", (r) => stamp(r.paidAt)],
                 ["Method", (r) => r.paymentMethod],
                 ["Reference", (r) => r.paymentReference],
                 ["Amount", (r) => money(r.amount)],
@@ -200,7 +200,7 @@ export default function Purchases() {
               cols={[
                 ["Purchase", (r) => r.purchaseNumber],
                 ["Supplier", (r) => r.supplierName],
-                ["Oman time", (r) => stamp(r.purchaseDate)],
+                ["Date & time", (r) => stamp(r.purchaseDate)],
                 ["Total", (r) => money(r.grandTotal)],
                 ["Balance", (r) => money(r.balanceDue)],
                 ["Status", (r) => r.paymentStatus],

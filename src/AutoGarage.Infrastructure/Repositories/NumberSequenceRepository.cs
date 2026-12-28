@@ -26,10 +26,13 @@ public sealed class NumberSequenceRepository
     public async Task<IReadOnlyList<NumberSequence>> GetAllAsync(
         CancellationToken cancellationToken = default)
     {
-        return await _context.NumberSequences
+        var rows = await _context.NumberSequences
             .AsNoTracking()
             .OrderBy(x => x.SequenceName)
             .ToListAsync(cancellationToken);
+        foreach (var row in rows)
+            await MonthlyNumbers.RefreshAsync(_context, row, cancellationToken);
+        return rows;
     }
 
     // =====================================================
@@ -98,16 +101,10 @@ public sealed class NumberSequenceRepository
                     "Unsupported number sequence.");
             }
 
-            if (sequence.Prefix != prefix ||
-                sequence.NumberLength != numberLength)
-            {
-                sequence.Prefix = prefix;
-
-                sequence.NumberLength = numberLength;
-
-                await _context.SaveChangesAsync(
-                    cancellationToken);
-            }
+            sequence.Prefix = prefix;
+            sequence.NumberLength = numberLength;
+            await MonthlyNumbers.RefreshAsync(_context, sequence, cancellationToken);
+            await _context.SaveChangesAsync(cancellationToken);
 
             await transaction.CommitAsync(
                 cancellationToken);

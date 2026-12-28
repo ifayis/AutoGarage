@@ -146,7 +146,7 @@ const descriptions = {
     "Review the current retention preview before shortening a period. Saving changes the policy for future cleanup.",
   vat: "Add a dated VAT configuration. Review the rate and effective date before saving.",
   "number-sequences":
-    "A final hyphen is added automatically. Dates in prefixes stay fixed. Save one document type at a time. Saving reloads both forms.",
+    "INV-YYYYMM- and PUR-YYYYMM- follow the Windows date automatically. Each new month starts at 1. Other prefixes stay fixed. Save one form at a time.",
 };
 function Editor({ section, record, path, done }) {
   const { run, busy, error, locked } = useAction();
@@ -185,7 +185,7 @@ function Editor({ section, record, path, done }) {
                 ", effective " +
                 body.effectiveFrom +
                 "?"
-            : sequence ? "Save " + body.prefix + " with at least " + body.numberLength + " digits? Both forms will reload."
+            : sequence && /^(INV|PUR)-[0-9]{6}-$/.test(body.prefix) ? "Use the current PC month automatically with at least " + body.numberLength + " digits? Both forms will reload." : sequence ? "Save " + body.prefix + " with at least " + body.numberLength + " digits? Both forms will reload."
             : "Save " + label(section) + " settings?",
         )
       )
@@ -213,9 +213,16 @@ function Editor({ section, record, path, done }) {
           {record.displayName || record.sequenceName} · Next{" "}
           {record.nextNumberPreview || "unavailable"}
           <span className="mt-2 block text-sm font-normal text-blue-700" aria-live="polite">
-            Preview after saving · {previewNumber(record, values) || "Unavailable"}
+            {previewNumber(record, values) ? "Preview after saving · " + previewNumber(record, values) : "Save a valid prefix to see the next available number."}
           </span>
         </h2>
+      )}
+      {sequence && ["SalesInvoice", "Purchase"].includes(record.sequenceName) && (
+        <div className="space-y-2 text-sm">
+          <p className="font-medium">{/^(INV|PUR)-[0-9]{4}(0[1-9]|1[0-2])-?$/i.test(values.prefix.trim())
+            ? "Automatic monthly numbering" : "Fixed prefix"}</p>
+          
+        </div>
       )}
       {section === "scheduling" && (
         <p className="text-sm">Time zone · {record.timeZone}</p>
@@ -242,7 +249,12 @@ function Editor({ section, record, path, done }) {
           const props = {
             className: input,
             value: v,
-            onChange: (e) => set(e.target.value),
+            onChange: (e) => {
+              const value = e.target.value;
+              if (sequence && k === "prefix" && /^(INV|PUR)-[0-9]{4}(0[1-9]|1[0-2])-?$/i.test(value.trim()))
+                change(old => ({...old, prefix:value, numberLength:3}));
+              else set(value);
+            },
             required: !s.nullable,
             maxLength: s.maxLength,
           };
@@ -332,7 +344,7 @@ function FirstSetup({ done }) {
   const { busy, run, error, locked } = useAction();
   return <section className={box + " space-y-4"}>
     <h2 className="font-semibold">Set up backups</h2>
-    <p>Automatic backups and missed runs will be off. The initial time is 21:00 in Oman. Review retention after saving.</p>
+    <p>Automatic backups and missed runs will be off. The initial time is 21:00. Review retention after saving.</p>
     <Alert text={error} />
     <button className={blue} disabled={busy || locked} onClick={() => {
       if (window.confirm(import.meta.env.DEV ? "Initialize settings on the connected test database? Confirm AutoGarage_RestoreTests in the API terminal first." : "Initialize backup settings for the connected database? Automatic backups will remain off."))

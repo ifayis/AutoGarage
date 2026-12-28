@@ -82,7 +82,7 @@ function Editor({ vehicle, path, task, close, done }) {
           const when = text("visitDate");
           const date = new Date(when + ":00+04:00");
           if (!Number.isFinite(+date) || date > Date.now())
-            throw Error("Choose a valid Oman time up to now.");
+            throw Error("Choose a time that is not in the future.");
           body.visitDate =
             editing && oman(row.visitDate) === when
               ? /Z$|[+-]\d\d:\d\d$/i.test(row.visitDate)
@@ -167,7 +167,7 @@ function Editor({ vehicle, path, task, close, done }) {
                     defaultValue={row?.odometer}
                   />
                   <Field
-                    label="Visit time (Oman)"
+                    label="Visit time"
                     name="visitDate"
                     type="datetime-local"
                     required
@@ -247,7 +247,7 @@ function Visits({ vehicle, close, refresh }) {
               <Table
                 rows={data.items}
                 cols={[
-                  ["Oman time", (r) => oman(r.visitDate).replace("T", " ")],
+                  ["Date & time", (r) => oman(r.visitDate).replace("T", " ")],
                   ["Odometer", (r) => reading(r.odometer)],
                   ["Distance", (r) => reading(r.distanceSincePreviousVisit)],
                   [
@@ -334,7 +334,7 @@ export default function Records({ vehicle = false }) {
         ["Vehicle", (r) => r.manufacturer + " " + r.vehicleName],
         ["Model year", (r) => r.model],
         ["Odometer", (r) => reading(r.odometer)],
-        ["Last visit (Oman)", (r) => oman(r.lastVisitedAt).replace("T", " ")],
+        ["Last visit", (r) => oman(r.lastVisitedAt).replace("T", " ")],
       ]
     : [
         ["Customer", (r) => <strong>{r.customerName}</strong>],

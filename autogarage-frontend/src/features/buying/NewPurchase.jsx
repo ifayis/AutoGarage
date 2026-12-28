@@ -50,7 +50,7 @@ export default function NewPurchase() {
     if (busy || locked || !supplier || !quote || !lines.length) return;
     const when = new Date(date + ":00+04:00");
     if (!Number.isFinite(+when) || when > Date.now())
-      return warn("Choose a valid Oman date and time up to now.");
+      return warn("Choose a date and time that is not in the future.");
     if (
       !window.confirm(
         "Receive stock from " +
@@ -111,7 +111,7 @@ export default function NewPurchase() {
               </button>
             </Field>
             <Field
-              label="Purchase time (Oman)"
+              label="Purchase time"
               type="datetime-local"
               required
               value={date}

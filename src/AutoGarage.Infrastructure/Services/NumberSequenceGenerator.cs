@@ -98,6 +98,8 @@ public static class NumberSequenceGenerator
                 "The configured sequence prefix is invalid.");
         }
 
+        await MonthlyNumbers.RefreshAsync(context, sequence, cancellationToken);
+
         // Include soft-deleted transactions when checking
         // whether a number has already been used.
 

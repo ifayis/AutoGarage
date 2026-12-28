@@ -257,7 +257,7 @@ export default function DashboardPage() {
             Business overview
           </h2>
           <p className="mt-1 text-sm text-muted">
-            {range.FromDate} – {range.ToDate} · Oman time
+            {range.FromDate} – {range.ToDate}
           </p>
         </div>
         <div className="flex gap-2 text-sm">

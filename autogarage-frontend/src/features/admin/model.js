@@ -229,6 +229,11 @@ export function settingBody(section, values, original) {
       const prefix = (val.endsWith("-") ? val : val + "-").toUpperCase();
       if (prefix.length > 20 || !/^[A-Z][A-Z0-9-]*-$/.test(prefix))
         throw Error("Start with a letter. Use letters, digits and hyphens only, up to 20 characters including the final hyphen.");
+      if (/^(INV|PUR)-[0-9]{6}-$/.test(prefix) &&
+          (!/^[A-Z]{3}-[0-9]{4}(0[1-9]|1[0-2])-$/.test(prefix) ||
+          (original?.sequenceName === "Purchase" && !prefix.startsWith("PUR-")) ||
+          (original?.sequenceName === "SalesInvoice" && !prefix.startsWith("INV-"))))
+        throw Error("Select a valid numbering month for this document type.");
       body.prefix = prefix;
       continue;
     }
@@ -285,6 +290,7 @@ export function previewNumber(record, values) {
   if (!/^\d+$/.test(digits)) return null;
   try {
     const { prefix, numberLength } = settingBody("number-sequences", values, record);
+    if (prefix !== record.prefix && /^(INV|PUR)-[0-9]{4}(0[1-9]|1[0-2])-$/.test(prefix)) return null;
     return prefix + digits.replace(/^0+(?=\d)/, "").padStart(numberLength, "0");
   } catch { return null; }
 }

@@ -140,7 +140,7 @@ function Editor({ category, base, task, close, done }) {
               </button>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field
-                  label="Expense date (Oman)"
+                  label="Expense date"
                   type="date"
                   name="date"
                   required

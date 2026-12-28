@@ -233,7 +233,7 @@ function Analytics({ report, kind }) {
       <div className="flex flex-wrap gap-3 items-center justify-between">
         <p className="text-sm text-muted">
           {params.fromDate
-            ? dates.fromDate + " – " + dates.toDate + " · Oman time"
+            ? dates.fromDate + " – " + dates.toDate
             : "Current position"}
           {term && " · " + term}
           {params.outstandingOnly && " · Outstanding only"}

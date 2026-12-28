@@ -128,7 +128,7 @@ function Invoice({ id, close, refresh }) {
       ) : (
         <div className="space-y-4">
           <p className="text-sm">
-            {d.customerName || "Walk-in"} · {stamp(d.saleDate)} Oman ·{" "}
+            {d.customerName || "Walk-in"} · {stamp(d.saleDate)} ·{" "}
             {status(d)}
           </p>
           <Documents sale={d} />
@@ -255,8 +255,8 @@ export default function Sales() {
             apply(d);
           }}
         >
-          <Field label="From (Oman)" type="date" name="fromDate" />
-          <Field label="To (Oman)" type="date" name="toDate" />
+          <Field label="From" type="date" name="fromDate" />
+          <Field label="To" type="date" name="toDate" />
           <button className={btn}>Apply dates</button>
           <button type="reset" className={link} onClick={() => apply({})}>
             Reset dates
@@ -273,7 +273,7 @@ export default function Sales() {
               rows={rows}
               cols={[
                 ["Invoice", (r) => <strong>{r.invoiceNumber}</strong>],
-                ["Oman time", (r) => stamp(r.saleDate)],
+                ["Date & time", (r) => stamp(r.saleDate)],
                 ["Customer", (r) => r.customerName || "Walk-in"],
                 ["Total", (r) => money(r.grandTotal)],
                 ["Paid", (r) => money(r.amountPaid)],

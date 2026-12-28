@@ -86,7 +86,7 @@ function Info({ row: r, close, movement, changed }) {
         ["Received", r.quantityIn],
         ["Issued", r.quantityOut],
         ["Unit cost", money(r.unitCost)],
-        ["Oman time", time(r.movementDate)],
+        ["Date & time", time(r.movementDate)],
         ["Reference", r.referenceType],
         ["Reference ID", r.referenceId],
         ["Notes", r.notes],
@@ -98,7 +98,7 @@ function Info({ row: r, close, movement, changed }) {
         ["Restock level", r.restockLevel],
         ["Selling price", money(r.sellingPrice)],
         ["Inventory value", money(r.inventoryValue)],
-        ["Last movement (Oman)", time(r.lastMovementAt)],
+        ["Last movement", time(r.lastMovementAt)],
         ["Category", r.categoryName],
       ];
   return (
@@ -151,7 +151,7 @@ export default function Inventory({ mode }) {
     ["Product", name],
     ...(movement
       ? [
-          ["Oman time", (r) => time(r.movementDate)],
+          ["Date & time", (r) => time(r.movementDate)],
           [
             "Movement",
             (r) => r.movementType?.replace(/([a-z])([A-Z])/g, "$1 $2"),

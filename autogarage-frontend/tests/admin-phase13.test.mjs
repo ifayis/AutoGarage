@@ -90,12 +90,16 @@ test("Reject wrong database, mismatched backup and expired authorization", () =>
 });
 
 import { previewNumber, initializeSchedule, missingSettings } from "../src/features/admin/model.js";
-test("Both document types use the existing counter and normalize the final hyphen", () => {
+test("Monthly previews wait for the server and normalize the final hyphen", () => {
   for(const type of ["PUR","INV"]) {
     const r={prefix:type+"-",nextNumberPreview:type+"-00000002"};
     for(const end of ["","-"]) {
       const draft={prefix:type+"-202612"+end,numberLength:"9"};
-      assert.equal(previewNumber(r,draft), type+"-202612-000000002");
+      assert.equal(previewNumber(r,draft), null);
+      const dec = { prefix:type+"-202612-", nextNumberPreview:type+"-202612-0023" };
+      assert.equal(previewNumber(dec,{prefix:type+"-202701-",numberLength:3}),null);
+      assert.equal(previewNumber(dec,{prefix:dec.prefix,numberLength:3}),type+"-202612-023");
+      assert.equal(previewNumber({...dec,nextNumberPreview:dec.prefix+"1000"},{prefix:dec.prefix,numberLength:3}),dec.prefix+"1000");
       assert.deepEqual(settingBody("number-sequences",draft,r), {prefix:type+"-202612-",numberLength:9});
     }
     assert.equal(previewNumber(r,{prefix:"123",numberLength:9}),null);

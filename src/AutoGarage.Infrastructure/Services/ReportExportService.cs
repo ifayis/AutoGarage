@@ -120,7 +120,7 @@ public sealed class ReportExportService
                 : "text/csv; charset=utf-8",
 
             FileName =
-                $"AutoGarage_{normalizedType}_{timestamp}.{format}"
+                $"Car Care_{normalizedType}_{timestamp}.{format}"
         };
     }
 
@@ -132,7 +132,7 @@ public sealed class ReportExportService
         var document = new ExportDocument
         {
             Title =
-                $"AutoGarage - {ToHeading(reportType)} Report"
+                $"Car Care - {ToHeading(reportType)} Report"
         };
 
         document.Metadata.Add(

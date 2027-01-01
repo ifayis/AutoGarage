@@ -45,7 +45,7 @@ internal static class SqlBackupProductionRecovery
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(
-                "AutoGarage recovery requires Windows.");
+                "Car Care recovery requires Windows.");
         }
 
         var productionRoot = Path.GetFullPath(
@@ -195,7 +195,7 @@ internal static class SqlBackupProductionRecovery
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(
-                "AutoGarage production recovery requires Windows.");
+                "Car Care production recovery requires Windows.");
         }
 
         if (!Path.IsPathFullyQualified(directory))

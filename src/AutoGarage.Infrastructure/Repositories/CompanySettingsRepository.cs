@@ -72,7 +72,7 @@ public sealed class CompanySettingsRepository
                 {
                     CompanySettingsId = Guid.NewGuid(),
 
-                    CompanyName = "AutoGarage",
+                    CompanyName = "Car Care",
 
                     Country = "Sultanate of Oman",
 

@@ -54,9 +54,9 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "AutoGarage API",
+        Title = "Car Care API",
         Version = "v1",
-        Description = "API for AutoGarage billing and inventory management."
+        Description = "API for Car Care billing and inventory management."
     });
 
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -272,7 +272,7 @@ using var runtimeLock =
     AutoGarageRuntimeLock.Acquire(backupStorageOptions);
 
 app.Logger.LogInformation(
-    "AutoGarage runtime ownership acquired.");
+    "Car Care runtime ownership acquired.");
 
 var restoreStartupGuard = app.Services
     .GetRequiredService<RestoreStartupGuard>();
@@ -379,7 +379,7 @@ if (app.Environment.IsDevelopment())
     {
         options.SwaggerEndpoint(
             "/swagger/v1/swagger.json",
-            "AutoGarage API v1");
+            "Car Care API v1");
     });
 }
 
@@ -428,7 +428,7 @@ app.Use(async (context, next) =>
         await context.Response.WriteAsJsonAsync(new
         {
             message =
-                "AutoGarage is temporarily unavailable " +
+                "Car Care is temporarily unavailable " +
                 "for database maintenance."
         });
 

@@ -43,7 +43,7 @@ internal sealed class BackupSchedulerHostedService
         var applicationStartedAtUtc = DateTimeOffset.UtcNow;
 
         _logger.LogInformation(
-            "AutoGarage backup scheduler service started. Enabled: {Enabled}",
+            "Car Care backup scheduler service started. Enabled: {Enabled}",
             _options.CurrentValue.Enabled);
 
         while (!stoppingToken.IsCancellationRequested)
@@ -85,7 +85,7 @@ internal sealed class BackupSchedulerHostedService
         }
 
         _logger.LogInformation(
-            "AutoGarage backup scheduler service stopped.");
+            "Car Care backup scheduler service stopped.");
     }
 
     private async Task CheckScheduleAsync(

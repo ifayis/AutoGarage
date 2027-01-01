@@ -34,7 +34,7 @@ internal static class OfflineBackupPreflight
         if (string.IsNullOrWhiteSpace(configuredConnectionString))
         {
             throw new InvalidOperationException(
-                "AutoGarage database connection is missing.");
+                "Car Care database connection is missing.");
         }
 
         var connectionString = new SqlConnectionStringBuilder(

@@ -159,7 +159,7 @@ try
             StringComparison.OrdinalIgnoreCase))
     {
         throw new FileNotFoundException(
-            "Select the installed AutoGarage API appsettings.json.",
+            "Select the installed Car Care API appsettings.json.",
             configPath);
     }
 
@@ -735,7 +735,7 @@ try
     }
 
     Console.WriteLine(
-        "Exclusive AutoGarage runtime ownership acquired.");
+        "Exclusive Car Care runtime ownership acquired.");
 
     var restoreJournal = new OfflineRestoreJournal(options);
     var existing = restoreJournal.Inspect();

@@ -20,7 +20,7 @@ public static class RestoreConfigurationGuard
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(
-                "AutoGarage backup and restoration " +
+                "Car Care backup and restoration " +
                 "require Windows.");
         }
 

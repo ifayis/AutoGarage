@@ -36,7 +36,7 @@ internal sealed class SqlBackupCrossProcessLock : IDisposable
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(
-                "AutoGarage cross-process SQL backup locking " +
+                "Car Care cross-process SQL backup locking " +
                 "currently requires Windows.");
         }
 
@@ -98,7 +98,7 @@ internal sealed class SqlBackupCrossProcessLock : IDisposable
                 ownsMutex = true;
 
                 throw new InvalidOperationException(
-                    "An abandoned AutoGarage SQL backup mutex " +
+                    "An abandoned Car Care SQL backup mutex " +
                     "was detected. Native SQL termination and " +
                     "staging recovery must be verified before " +
                     "another backup operation is started.",

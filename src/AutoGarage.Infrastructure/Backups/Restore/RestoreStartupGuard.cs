@@ -24,7 +24,7 @@ public sealed class RestoreStartupGuard
                 "AUTOGARAGE_OFFLINE_RESTORE_MODE") == "1")
         {
             throw new InvalidOperationException(
-                "AutoGarage API cannot start while " +
+                "Car Care API cannot start while " +
                 "offline restore mode is enabled.");
         }
 
@@ -48,7 +48,7 @@ public sealed class RestoreStartupGuard
         if (record.State != "Completed")
         {
             throw new InvalidOperationException(
-                "AutoGarage startup blocked because an " +
+                "Car Care startup blocked because an " +
                 "unfinished database restoration requires review. " +
                 $"Operation: {record.OperationId}. " +
                 $"State: {record.State}.");

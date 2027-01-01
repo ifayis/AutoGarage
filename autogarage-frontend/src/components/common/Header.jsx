@@ -63,7 +63,7 @@ function Header({ setMobileOpen }) {
             )}
 
             <h1 className="truncate text-base font-semibold text-heading">
-              {currentPage?.name || "AutoGarage"}
+              {currentPage?.name || "Car Care"}
             </h1>
           </div>
         </div>

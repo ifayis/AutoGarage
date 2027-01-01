@@ -64,7 +64,7 @@ public sealed class AuthService : IAuthService
             AccessToken = token,
             ExpiresAt = expiresAt,
             Username = user.Username,
-            DisplayName = user.DisplayName
+            DisplayName = user.DisplayName == "AutoGarage Administrator" ? "Car Care Administrator" : user.DisplayName
         };
     }
 }

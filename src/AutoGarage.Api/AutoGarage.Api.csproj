@@ -24,4 +24,5 @@
     <ProjectReference Include="..\AutoGarage.Infrastructure\AutoGarage.Infrastructure.csproj" />
   </ItemGroup>
 
+  <PropertyGroup><Product>Car Care</Product><AssemblyTitle>Car Care</AssemblyTitle></PropertyGroup>
 </Project>

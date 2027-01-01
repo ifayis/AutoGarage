@@ -143,7 +143,7 @@ function Export({ kind, params }) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(data);
       a.download =
-        "AutoGarage-" + kind + "-" + localTime().slice(0, 10) + "." + format;
+        "Car Care-" + kind + "-" + localTime().slice(0, 10) + "." + format;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     } catch (e) {

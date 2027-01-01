@@ -157,7 +157,7 @@ function LoginPage() {
         </div>
 
         <p className="relative text-xs text-slate-400">
-          © {new Date().getFullYear()} AutoGarage
+          © {new Date().getFullYear()} Car Care
         </p>
       </section>
 

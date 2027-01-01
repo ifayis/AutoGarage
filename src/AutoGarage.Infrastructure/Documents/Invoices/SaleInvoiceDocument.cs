@@ -51,7 +51,7 @@ internal sealed class SaleInvoiceDocument : IDocument
 
             Subject = "Sales Invoice",
 
-            Creator = "AutoGarage"
+            Creator = "Car Care"
         };
     }
 

@@ -527,7 +527,7 @@ public sealed class BackupEncryptionService
                 BackupPackageFormat.Magic))
         {
             throw new InvalidDataException(
-                "Not a valid AutoGarage backup package.");
+                "Not a valid Car Care backup package.");
         }
 
         var version =

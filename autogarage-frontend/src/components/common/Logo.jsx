@@ -20,8 +20,8 @@ function Logo({
               ${dark ? "text-white" : "text-heading"}
             `}
           >
-            Auto<span className={dark ? "text-blue-400" : "text-primary-600"}>
-              Garage
+            Car{" "}<span className={dark ? "text-blue-400" : "text-primary-600"}>
+              Care
             </span>
           </h1>
 

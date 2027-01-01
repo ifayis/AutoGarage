@@ -55,7 +55,7 @@ public sealed class BackupKeyProtectionService
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(
-                "AutoGarage backup key protection requires Windows.");
+                "Car Care backup key protection requires Windows.");
         }
     }
 }

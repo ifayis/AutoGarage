@@ -31,7 +31,7 @@ public sealed class CompanySettingsService
             return new CompanySettingsResponse
             {
                 CompanySettingsId = Guid.Empty,
-                CompanyName = "AutoGarage",
+                CompanyName = "Car Care",
                 Country = "Sultanate of Oman",
                 IsActive = true
             };
